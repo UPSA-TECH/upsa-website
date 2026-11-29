@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { SendHorizontal, Paperclip, FileText, Download, Minus, X, Hand, MessageCircleOff, Ban } from 'lucide-react';
 import { OPEN_THREAD_INTERVAL_MS, usePortalData } from '../_lib/PortalDataProvider';
 import { useChatWidget } from '../_lib/ChatWidgetProvider';
@@ -147,8 +148,10 @@ export default function ChatPopup({ connectionId, minimized }: { connectionId: s
         role={minimized ? 'button' : undefined}
         tabIndex={minimized ? 0 : undefined}
       >
-        <Avatar name={other.name} initials={other.initials} color={other.avatarColor} imageUrl={other.avatarUrl} size="sm" />
-        <span className="chat-popup-head-name">{other.name}</span>
+        <Avatar name={other.name} imageUrl={other.avatarUrl} size={32} />
+        <Link href={`/portal/professionals/${other.id}`} className="chat-popup-head-name" onClick={e => e.stopPropagation()}>
+          {other.name}
+        </Link>
         <span className="chat-popup-head-actions">
           {!minimized && (
             <button

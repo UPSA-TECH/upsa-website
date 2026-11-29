@@ -1,59 +1,65 @@
-// Styles Clerk's <SignIn>/<SignUp> to match the portal (paper/moss theme,
-// Geist + Geist Mono, pill buttons, 3px inputs like .field in portal.css).
+// Styles Clerk's <SignIn>/<SignUp> to match the portal: Inter, white
+// buttons with a green border, the same inputs as .field in portal.css.
 //
 // Everything goes through Clerk's appearance API on purpose: styles set here
 // are applied by Clerk itself with the right specificity, so there's no
 // !important and no CSS reaching into Clerk's internal markup (which Clerk
 // warns can break when its components update).
 //
-// Hex values mirror the tokens in globals.css / portal.css, since Clerk's
-// styles can't read CSS variables reliably in every element.
+// Hex values mirror the tokens in portal.css, since Clerk's styles can't
+// read CSS variables reliably in every element.
 import type { ComponentProps } from 'react';
 import type { SignIn } from '@clerk/nextjs';
 
 type ClerkAppearance = NonNullable<ComponentProps<typeof SignIn>['appearance']>;
 
-const MOSS = '#1F4D32';
-const MOSS_MID = '#2C6844';
-const MOSS_SOFT = '#E8EFE5';
-const INK = '#1A1F18';
-const INK_2 = '#3A4138';
-const INK_3 = '#5C6359';
-const PAPER = '#F7F2E8';
-const RULE = '#D8CFB8';
-const DANGER = '#8C3B2E';
-const SANS = "'Geist', sans-serif";
-const MONO = "'Geist Mono', monospace";
+const GREEN = '#1F4D32';
+const GREEN_SOFT = '#EEF3F0';
+const INK = '#141414';
+const INK_3 = '#666666';
+const RULE = '#E3E2DE';
+const DANGER = '#B42318';
+const SANS = 'var(--font-inter), Inter, system-ui, sans-serif';
 
-const monoLabel = {
-  fontFamily: MONO,
-  fontSize: '11px',
-  fontWeight: 400,
-  letterSpacing: '.08em',
-  textTransform: 'uppercase',
-  color: INK_2,
+const label = { fontFamily: SANS, fontSize: '13px', fontWeight: 600, color: INK } as const;
+
+// The portal's one button: white, green border, green text.
+const outlineButton = {
+  height: '40px',
+  borderRadius: '16px',
+  border: `1px solid ${GREEN}`,
+  background: '#ffffff',
+  backgroundImage: 'none',
+  boxShadow: 'none',
+  color: GREEN,
+  fontFamily: SANS,
+  fontSize: '14px',
+  fontWeight: 600,
+  letterSpacing: 0,
+  textTransform: 'none',
+  transition: 'background-color .15s',
+  '&:hover': { background: GREEN_SOFT, color: GREEN },
+  '&:focus-visible': { outline: `2px solid ${GREEN}`, outlineOffset: '2px' },
 } as const;
 
 export const portalClerkAppearance = {
   variables: {
-    colorPrimary: MOSS,
+    colorPrimary: GREEN,
     colorPrimaryForeground: '#ffffff',
     colorDanger: DANGER,
     colorForeground: INK,
     colorMutedForeground: INK_3,
     colorNeutral: INK,
-    // White, same as the card around it - a tinted background here is what
-    // showed up as beige bands above/below Clerk's content.
     colorBackground: '#ffffff',
-    colorInput: PAPER,
+    colorInput: '#ffffff',
     colorInputForeground: INK,
     colorBorder: RULE,
-    colorRing: MOSS_SOFT,
+    colorRing: GREEN_SOFT,
     colorShadow: 'transparent',
     fontFamily: SANS,
     fontFamilyButtons: SANS,
     fontSize: '14px',
-    borderRadius: '3px',
+    borderRadius: '8px',
   },
   options: {
     logoPlacement: 'none',
@@ -65,101 +71,64 @@ export const portalClerkAppearance = {
     // cardBox is Clerk's outer frame (border + shadow) - the second card that
     // made it look like a card inside our card.
     cardBox: { width: '100%', maxWidth: '100%', border: 'none', boxShadow: 'none', borderRadius: 0, background: 'transparent', overflow: 'visible' },
-    card: { width: '100%', padding: 0, margin: 0, gap: '20px', border: 'none', boxShadow: 'none', borderRadius: 0, background: 'transparent' },
+    card: { width: '100%', padding: 0, margin: 0, gap: '18px', border: 'none', boxShadow: 'none', borderRadius: 0, background: 'transparent' },
     // Our own heading sits above the form, so Clerk's duplicate title goes.
     header: { display: 'none' },
-    main: { gap: '18px' },
+    main: { gap: '16px' },
 
     socialButtonsRoot: { margin: 0 },
     socialButtons: { gap: '10px' },
-    socialButtonsBlockButton: {
-      height: '48px',
-      padding: '0 18px',
-      borderRadius: '999px',
-      border: `1.5px solid ${RULE}`,
-      boxShadow: 'none',
-      background: '#ffffff',
-      color: INK,
-      transition: 'border-color .18s, background-color .18s',
-      '&:hover': { borderColor: MOSS, background: PAPER },
-      '&:focus-visible': { outline: `2px solid ${MOSS}`, outlineOffset: '2px' },
-    },
-    socialButtonsBlockButtonText: { fontFamily: SANS, fontSize: '14px', fontWeight: 500, color: INK },
+    socialButtonsBlockButton: { ...outlineButton, padding: '0 16px' },
+    socialButtonsBlockButtonText: { fontFamily: SANS, fontSize: '14px', fontWeight: 600, color: GREEN },
     socialButtonsProviderIcon: { width: '18px', height: '18px' },
     lastAuthenticationStrategyBadge: {
-      background: MOSS,
-      color: '#ffffff',
+      background: GREEN_SOFT,
+      color: GREEN,
       border: 'none',
-      fontFamily: MONO,
-      fontSize: '9.5px',
-      fontWeight: 500,
-      letterSpacing: '.05em',
-      textTransform: 'uppercase',
-      borderRadius: '999px',
+      fontFamily: SANS,
+      fontSize: '11px',
+      fontWeight: 600,
+      borderRadius: '10px',
     },
 
     // The "or" divider: no extra margin - main's gap already spaces it.
     dividerRow: { margin: 0 },
     dividerLine: { background: RULE, height: '1px' },
-    dividerText: { ...monoLabel, color: INK_3, margin: '0 14px' },
+    dividerText: { fontFamily: SANS, fontSize: '12px', color: INK_3, margin: '0 12px' },
 
-    form: { gap: '16px' },
+    form: { gap: '14px' },
     formFieldRow: { margin: 0 },
-    formFieldLabel: monoLabel,
+    formFieldLabel: label,
     formFieldLabelRow: { marginBottom: '6px' },
-    formFieldAction: { fontFamily: SANS, fontSize: '12.5px', fontWeight: 500, color: MOSS },
+    formFieldAction: { fontFamily: SANS, fontSize: '12.5px', fontWeight: 600, color: GREEN },
     formFieldInput: {
-      height: '48px',
-      padding: '0 14px',
+      height: '40px',
+      padding: '0 12px',
       fontFamily: SANS,
-      fontSize: '15px',
+      fontSize: '14px',
       color: INK,
-      background: PAPER,
-      border: `1.5px solid ${RULE}`,
-      borderRadius: '3px',
+      background: '#ffffff',
+      border: `1px solid ${RULE}`,
+      borderRadius: '8px',
       boxShadow: 'none',
-      transition: 'border-color .18s, box-shadow .18s, background-color .18s',
-      '&:hover': { borderColor: '#b9ae8c' },
-      '&:focus': { borderColor: MOSS, background: '#ffffff', boxShadow: `0 0 0 4px ${MOSS_SOFT}`, outline: 'none' },
+      transition: 'border-color .15s, box-shadow .15s',
+      '&:hover': { borderColor: '#C9C8C3' },
+      '&:focus': { borderColor: GREEN, boxShadow: `0 0 0 3px ${GREEN_SOFT}`, outline: 'none' },
     },
-    formFieldInputShowPasswordButton: { color: INK_3, '&:hover': { color: MOSS } },
-    otpCodeFieldInput: { borderColor: RULE, borderRadius: '3px', '&:focus': { borderColor: MOSS } },
+    formFieldInputShowPasswordButton: { color: INK_3, '&:hover': { color: GREEN } },
+    otpCodeFieldInput: { borderColor: RULE, borderRadius: '8px', '&:focus': { borderColor: GREEN } },
 
-    // Same look as .btn-primary: moss pill, Geist 500, no Clerk gradient.
-    formButtonPrimary: {
-      height: '48px',
-      marginTop: '4px',
-      borderRadius: '999px',
-      background: MOSS,
-      backgroundImage: 'none',
-      border: 'none',
-      boxShadow: '0 10px 26px -10px rgba(14, 44, 27, .45)',
-      fontFamily: SANS,
-      fontSize: '14.5px',
-      fontWeight: 500,
-      letterSpacing: 0,
-      textTransform: 'none',
-      transition: 'background-color .2s, box-shadow .2s',
-      '&::after': { display: 'none' },
-      '&:hover': { background: MOSS_MID },
-      '&:focus-visible': { outline: `2px solid ${MOSS}`, outlineOffset: '3px' },
-    },
-    formButtonReset: { color: MOSS, fontWeight: 500 },
-    alternativeMethodsBlockButton: {
-      height: '46px',
-      borderRadius: '999px',
-      border: `1.5px solid ${RULE}`,
-      boxShadow: 'none',
-      '&:hover': { borderColor: MOSS, background: PAPER },
-    },
-    identityPreview: { borderRadius: '999px', border: `1.5px solid ${RULE}`, background: PAPER },
-    identityPreviewEditButton: { color: MOSS },
-    backLink: { color: MOSS },
+    formButtonPrimary: { ...outlineButton, marginTop: '2px', '&::after': { display: 'none' } },
+    formButtonReset: { color: GREEN, fontWeight: 600 },
+    alternativeMethodsBlockButton: outlineButton,
+    identityPreview: { borderRadius: '16px', border: `1px solid ${RULE}`, background: '#ffffff' },
+    identityPreviewEditButton: { color: GREEN },
+    backLink: { color: GREEN },
 
     // Clerk's footer band: transparent, and its "Don't have an account?" link
     // is replaced by the portal's own Sign in / Create account switch.
     footer: { background: 'transparent', marginTop: '4px', '& > div': { background: 'transparent' } },
     footerAction: { display: 'none' },
-    footerActionLink: { color: MOSS, fontWeight: 600 },
+    footerActionLink: { color: GREEN, fontWeight: 600 },
   },
 } satisfies ClerkAppearance;

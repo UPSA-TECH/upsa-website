@@ -18,6 +18,7 @@ urlpatterns = [
     path("blocks/", views.list_blocks, name="blocks"),
     path("bug-reports/", views.submit_bug_report, name="bug-report-submit"),
     path("sync/", views.sync, name="sync"),
+    path("home/", views.home, name="home"),
     path("professionals/", views.ProfessionalListView.as_view(), name="professionals"),
     path("requests/", views.ConnectionRequestListCreateView.as_view(), name="requests"),
     path("requests/<int:pk>/accept/", views.accept_request, name="request-accept"),

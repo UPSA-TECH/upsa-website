@@ -69,7 +69,7 @@ export default function ChatDock() {
     const unread = isConnectionUnread(c.id);
     return (
       <button key={c.id} type="button" className={`chat-dock-item${unread ? ' unread' : ''}`} onClick={() => start(c.id)}>
-        <Avatar name={other.name} initials={other.initials} color={other.avatarColor} imageUrl={other.avatarUrl} size="sm" />
+        <Avatar name={other.name} imageUrl={other.avatarUrl} size={44} />
         <span className="chat-dock-item-body">
           <span className="chat-dock-item-row">
             <span className="chat-dock-item-name">

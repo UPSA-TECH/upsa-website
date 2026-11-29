@@ -6,15 +6,16 @@ import { useAuth } from '@clerk/nextjs';
 import { API_BASE, apiDownload, apiRequest } from './api';
 import { useToast } from '../_components/Toast';
 import {
-  AVATAR_COLORS,
   type BlockedMember,
   type Certification,
   type ChatMessage,
   type Connection,
   type ConnectionRequest,
   type Education,
+  type HomeData,
   type Member,
   type RequestType,
+  type SuggestionReason,
   type WorkExperience,
 } from './types';
 
@@ -70,6 +71,8 @@ type ApiProfile = {
   bio: string;
   skills: string[];
   referralsAvailable: boolean;
+  mentoringAvailable: boolean;
+  mutualCount?: number;
   isProfessional: boolean;
   hidden: boolean;
   deactivated: boolean;
@@ -127,14 +130,6 @@ function resultsOf<T>(data: Paginated<T>): T[] {
 export function initialsFromName(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return parts.slice(0, 2).map(p => p[0]!.toUpperCase()).join('') || 'U';
-}
-
-// The backend doesn't store a color, so pick one deterministically from the
-// id - same person always lands on the same color without needing a column.
-function colorForId(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
 function timeAgo(iso: string): string {
@@ -203,8 +198,6 @@ function toMember(p: ApiProfile): Member {
   return {
     id: String(p.id),
     name,
-    initials: initialsFromName(name),
-    avatarColor: colorForId(String(p.id)),
     // Local dev serves photos from the backend (relative path); R2 gives a full URL.
     avatarUrl: p.avatarUrl ? (/^https?:\/\//.test(p.avatarUrl) ? p.avatarUrl : `${API_BASE}${p.avatarUrl}`) : undefined,
     hasAvatar: p.hasAvatar,
@@ -218,6 +211,8 @@ function toMember(p: ApiProfile): Member {
     bio: p.bio || '',
     skills: p.skills ?? [],
     referralsAvailable: p.referralsAvailable,
+    mentoringAvailable: p.mentoringAvailable ?? false,
+    mutualCount: p.mutualCount ?? 0,
     isProfessional: p.isProfessional,
     visible: !p.hidden && !p.deactivated,
     suspended: p.deactivated,
@@ -303,14 +298,14 @@ export const OPEN_THREAD_INTERVAL_MS = 5_000;
 const EMPTY_MEMBER: Member = {
   id: '',
   name: '',
-  initials: '',
-  avatarColor: 'moss',
   hasAvatar: false,
   headline: '',
   university: '',
   bio: '',
   skills: [],
   referralsAvailable: false,
+  mentoringAvailable: false,
+  mutualCount: 0,
   isProfessional: false,
   visible: false,
   suspended: false,
@@ -353,10 +348,17 @@ function toBlocked(b: ApiBlocked): BlockedMember {
 
 export type ProfessionalFilters = {
   search?: string;
-  company?: string;
   industry?: string;
   university?: string;
+  city?: string;
   referralsAvailable?: boolean;
+  mentoringAvailable?: boolean;
+};
+
+type ApiHome = {
+  mentoringCount: number;
+  referralsCount: number;
+  suggestions: (ApiProfile & { reason: SuggestionReason })[];
 };
 
 export type ProfessionalPage = { members: Member[]; hasMore: boolean };
@@ -375,6 +377,7 @@ type ProfileUpdate = Partial<{
   bio: string;
   skills: string[];
   referralsAvailable: boolean;
+  mentoringAvailable: boolean;
   isProfessional: boolean;
   hidden: boolean;
   emailNotifications: boolean;
@@ -405,6 +408,8 @@ type PortalContextValue = {
   loadMember: (id: string) => Promise<Member | null>;
   loadProfessionals: (filters: ProfessionalFilters, page?: number) => Promise<ProfessionalPage>;
   getCachedProfessionals: () => Member[] | null;
+  loadHome: () => Promise<HomeData>;
+  getCachedHome: () => HomeData | null;
   loadMessages: (connectionId: string) => Promise<void>;
   isConnectionUnread: (connectionId: string) => boolean;
   unreadMessageCount: number;
@@ -471,6 +476,8 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
   // pages can show it instantly instead of blanking to a loading skeleton
   // and re-fetching every single time.
   const defaultProfessionalsRef = useRef<Member[] | null>(null);
+  // Same idea for Home's counts and suggestions.
+  const homeRef = useRef<HomeData | null>(null);
   const syncVersion = useRef<string | null>(null);
 
   // Kept in a ref so `call` (and everything built on it) has a permanently
@@ -556,6 +563,8 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authLoaded || isSignedIn) return;
     loadStartedRef.current = false;
+    defaultProfessionalsRef.current = null;
+    homeRef.current = null;
   }, [authLoaded, isSignedIn]);
 
   useEffect(() => {
@@ -714,10 +723,11 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
       const params = new URLSearchParams();
       if (page > 1) params.set('page', String(page));
       if (filters.search) params.set('search', filters.search);
-      if (filters.company) params.set('company', filters.company);
       if (filters.industry) params.set('industry', filters.industry);
       if (filters.university) params.set('university', filters.university);
+      if (filters.city) params.set('city', filters.city);
       if (filters.referralsAvailable) params.set('referralsAvailable', 'true');
+      if (filters.mentoringAvailable) params.set('mentoringAvailable', 'true');
 
       const data = await call<Paginated<ApiProfile>>(`/api/professionals/?${params.toString()}`);
       const list = resultsOf(data).map(toMember);
@@ -737,6 +747,23 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
   );
 
   const getCachedProfessionals = useCallback(() => defaultProfessionalsRef.current, []);
+
+  const loadHome = useCallback(async (): Promise<HomeData> => {
+    const data = await call<ApiHome>('/api/home/');
+    const suggestions = data.suggestions.map(p => ({ member: toMember(p), reason: p.reason }));
+    setState(prev => {
+      const members = { ...prev.members };
+      suggestions.forEach(s => {
+        members[s.member.id] = s.member;
+      });
+      return { ...prev, members };
+    });
+    const home = { mentoringCount: data.mentoringCount, referralsCount: data.referralsCount, suggestions };
+    homeRef.current = home;
+    return home;
+  }, [call]);
+
+  const getCachedHome = useCallback(() => homeRef.current, []);
 
   const sendRequest = useCallback(
     async (toId: string, requestType: RequestType, message: string) => {
@@ -1163,6 +1190,8 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
     loadMember,
     loadProfessionals,
     getCachedProfessionals,
+    loadHome,
+    getCachedHome,
     loadMessages,
     isConnectionUnread,
     unreadMessageCount,

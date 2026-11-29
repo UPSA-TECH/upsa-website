@@ -6,6 +6,8 @@ import { usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
 import { useToast } from './Toast';
 
+export const REPORT_PROBLEM_EVENT = 'portal:report-problem';
+
 export default function BugReportWidget() {
   const { submitBugReport } = usePortalData();
   const toast = useToast();
@@ -14,6 +16,13 @@ export default function BugReportWidget() {
   const [description, setDescription] = useState('');
   const [sending, setSending] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+
+  // Lets "Report a problem" in Home's menu open this same form.
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(REPORT_PROBLEM_EVENT, onOpen);
+    return () => window.removeEventListener(REPORT_PROBLEM_EVENT, onOpen);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -44,14 +53,14 @@ export default function BugReportWidget() {
   return (
     <>
       <button type="button" className="bug-tab" onClick={() => setOpen(true)}>
-        Report a bug
+        Report a problem
       </button>
 
       {open && (
         <div className="modal-overlay" onMouseDown={e => { if (e.target === e.currentTarget) setOpen(false); }}>
           <div className="modal-panel" role="dialog" aria-modal="true" aria-labelledby="bug-report-title" ref={panelRef}>
             <div className="modal-head">
-              <h2 id="bug-report-title">Report a bug</h2>
+              <h2 id="bug-report-title">Report a problem</h2>
               <button className="modal-close" onClick={() => setOpen(false)} aria-label="Close">&times;</button>
             </div>
             <p className="modal-sub">Saw something broken or confusing? Describe it below - screenshots aren&apos;t needed, just tell us what happened.</p>
@@ -72,9 +81,9 @@ export default function BugReportWidget() {
               </div>
 
               <div className="modal-actions">
-                <button type="button" className="btn-outline btn-sm" onClick={() => setOpen(false)}>Cancel</button>
-                <button type="submit" className="btn-primary btn-sm" disabled={sending}>
-                  {sending ? 'Sending…' : <>Send report &rarr;</>}
+                <button type="button" className="btn-outline btn-quiet" onClick={() => setOpen(false)}>Cancel</button>
+                <button type="submit" className="btn-outline" disabled={sending}>
+                  {sending ? 'Sending…' : 'Send report'}
                 </button>
               </div>
             </form>

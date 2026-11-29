@@ -7,43 +7,12 @@ import { UserSearch, Flag, MessageSquare, Ban } from 'lucide-react';
 import { usePortalData } from '../../../_lib/PortalDataProvider';
 import { useChatWidget } from '../../../_lib/ChatWidgetProvider';
 import { ApiError } from '../../../_lib/api';
-import type { Connection, ConnectionRequest } from '../../../_lib/types';
+import { relationshipWith } from '../../../_lib/relationship';
 import Avatar from '../../../_components/Avatar';
 import StatusPill from '../../../_components/StatusPill';
-import RoleTag from '../../../_components/RoleTag';
+import { MemberPills } from '../../../_components/Pills';
 import SendRequestModal from '../../../_components/SendRequestModal';
 import { useToast } from '../../../_components/Toast';
-
-type Relationship =
-  | { kind: 'self' }
-  | { kind: 'connected'; connection: Connection }
-  | { kind: 'incoming'; request: ConnectionRequest }
-  | { kind: 'outgoing'; request: ConnectionRequest }
-  | { kind: 'none' };
-
-// Mirrors what the backend will actually allow: an active connection in
-// either direction, or any pending request in either direction, blocks a new
-// request. Declined/cancelled requests and cancelled connections don't - those
-// people can be asked again - so only live rows are looked at, never "the
-// first request found", which could be an old declined one.
-function relationshipWith(
-  memberId: string,
-  currentUserId: string,
-  requests: ConnectionRequest[],
-  connections: Connection[]
-): Relationship {
-  if (memberId === currentUserId) return { kind: 'self' };
-  const connection = connections.find(
-    c => c.status === 'active' && c.memberIds.includes(memberId) && c.memberIds.includes(currentUserId)
-  );
-  if (connection) return { kind: 'connected', connection };
-  const pending = requests.filter(r => r.status === 'pending');
-  const incoming = pending.find(r => r.fromId === memberId && r.toId === currentUserId);
-  if (incoming) return { kind: 'incoming', request: incoming };
-  const outgoing = pending.find(r => r.fromId === currentUserId && r.toId === memberId);
-  if (outgoing) return { kind: 'outgoing', request: outgoing };
-  return { kind: 'none' };
-}
 
 export default function ProfessionalDetail({ id }: { id: string }) {
   const { state, currentUserId, loadMember, reportMember, respondToRequest, blockMember, unblockMember, isBlocked } = usePortalData();
@@ -88,10 +57,10 @@ export default function ProfessionalDetail({ id }: { id: string }) {
         <span>You&apos;ve blocked this member.</span>
         <p className="empty-state-note">You can&apos;t see each other&apos;s profiles or message each other.</p>
         <div className="empty-state-actions">
-          <button className="btn-outline btn-sm" onClick={handleUnblock} disabled={blocking}>
+          <button className="btn-outline" onClick={handleUnblock} disabled={blocking}>
             {blocking ? 'Working…' : 'Unblock'}
           </button>
-          <Link href="/portal/discover" className="btn-outline btn-sm">Back to Discover</Link>
+          <Link href="/portal/discover" className="btn-outline">Back to Discover</Link>
         </div>
       </div>
     );
@@ -103,7 +72,7 @@ export default function ProfessionalDetail({ id }: { id: string }) {
       <div className="empty-state">
         <UserSearch className="empty-state-icon" aria-hidden="true" />
         <span>We couldn&apos;t find that profile.</span>
-        <div className="empty-state-actions"><Link href="/portal/discover" className="btn-outline btn-sm">Back to Discover</Link></div>
+        <div className="empty-state-actions"><Link href="/portal/discover" className="btn-outline">Back to Discover</Link></div>
       </div>
     );
   }
@@ -167,7 +136,7 @@ export default function ProfessionalDetail({ id }: { id: string }) {
       break;
     case 'connected':
       actions = (
-        <button className="btn-primary" onClick={() => openChat(relationship.connection.id)}>
+        <button className="btn-outline" onClick={() => openChat(relationship.connection.id)}>
           <MessageSquare size={15} /> Message
         </button>
       );
@@ -176,11 +145,11 @@ export default function ProfessionalDetail({ id }: { id: string }) {
       actions = (
         <>
           <span className="pf-detail-actions-note">{firstName} sent you a request.</span>
-          <button className="btn-primary" disabled={responding} onClick={() => handleRespond(relationship.request.id, 'accepted')}>
-            Accept
-          </button>
-          <button className="btn-outline" disabled={responding} onClick={() => handleRespond(relationship.request.id, 'declined')}>
+          <button className="btn-outline btn-quiet" disabled={responding} onClick={() => handleRespond(relationship.request.id, 'declined')}>
             Decline
+          </button>
+          <button className="btn-outline" disabled={responding} onClick={() => handleRespond(relationship.request.id, 'accepted')}>
+            Accept
           </button>
         </>
       );
@@ -189,27 +158,26 @@ export default function ProfessionalDetail({ id }: { id: string }) {
       actions = <StatusPill status="pending" />;
       break;
     case 'none':
-      actions = <button className="btn-primary" onClick={() => setModalOpen(true)}>Send connection request &rarr;</button>;
+      actions = <button className="btn-outline" onClick={() => setModalOpen(true)}>Connect</button>;
       break;
   }
 
   return (
-    <>
+    <div className="portal-narrow">
       <div className="pf-detail-head">
         <Avatar
           name={professional.name}
-          initials={professional.initials}
-          color={professional.avatarColor}
           imageUrl={professional.avatarUrl}
-          size="lg"
-          professional={professional.isProfessional}
+          size={128}
         />
         <div className="pf-detail-info">
-          <div style={{ marginBottom: 8 }}><RoleTag isStudent={isStudentType} isProfessional={professional.isProfessional} /></div>
           <h1>{professional.name}</h1>
-          {isProfessionalType && <div className="headline">{professional.role} &middot; {professional.company}</div>}
-          {isStudentType && <div className="headline">{professional.major} &middot; {professional.university}</div>}
-          {professional.location && <div className="meta-line">{professional.location}</div>}
+          {isProfessionalType && <div className="headline">{professional.role} at {professional.company}</div>}
+          {isStudentType && <div className="headline">{professional.major} at {professional.university}</div>}
+          <div className="meta-line">
+            {[professional.location, professional.mutualCount > 0 && `${professional.mutualCount} mutual`].filter(Boolean).join(' · ')}
+          </div>
+          <MemberPills member={professional} />
         </div>
         <div className="pf-detail-actions">{actions}</div>
       </div>
@@ -230,14 +198,11 @@ export default function ProfessionalDetail({ id }: { id: string }) {
         <p>{professional.bio}</p>
       </div>
 
-      {isProfessionalType && professional.referralsAvailable && (
+      {professional.referralsAvailable && (
         <div className="detail-card">
-          <h3>Open to</h3>
-          <div className="pf-card-avail">
-            <span className="avail-pill referrals">Considers referrals</span>
-          </div>
-          <p style={{ marginTop: 12, fontSize: 12.5, color: 'var(--ink-3)' }}>
-            A referral is never guaranteed. It&apos;s entirely {firstName}&apos;s discretion.
+          <h3>Referrals</h3>
+          <p className="hint">
+            {firstName} is open to referral conversations. A referral is never guaranteed. It&apos;s entirely {firstName}&apos;s discretion.
           </p>
         </div>
       )}
@@ -287,7 +252,7 @@ export default function ProfessionalDetail({ id }: { id: string }) {
                   <strong>{cert.name}</strong>
                   {cert.issuingOrganization && <div className="sub">{cert.issuingOrganization}</div>}
                   {cert.issueDate && <div className="sub">Issued {cert.issueDate}{cert.expirationDate ? ` · Expires ${cert.expirationDate}` : ''}</div>}
-                  {cert.credentialUrl && <a href={cert.credentialUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12.5, color: 'var(--moss)' }}>View credential &rarr;</a>}
+                  {cert.credentialUrl && <a href={cert.credentialUrl} target="_blank" rel="noopener noreferrer" className="text-link">View credential</a>}
                 </div>
               </div>
             ))}
@@ -311,6 +276,6 @@ export default function ProfessionalDetail({ id }: { id: string }) {
           onSent={() => setModalOpen(false)}
         />
       )}
-    </>
+    </div>
   );
 }

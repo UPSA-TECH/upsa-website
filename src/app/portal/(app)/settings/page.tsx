@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
-import { initialsFromName, usePortalData } from '../../_lib/PortalDataProvider';
+import { usePortalData } from '../../_lib/PortalDataProvider';
 import { useToast } from '../../_components/Toast';
 import Avatar from '../../_components/Avatar';
 import { ApiError } from '../../_lib/api';
@@ -29,9 +29,9 @@ export default function SettingsPage() {
     }
   }
 
-  async function toggleReferrals(value: boolean) {
+  async function toggleOpenTo(field: 'mentoringAvailable' | 'referralsAvailable', value: boolean) {
     try {
-      await updateProfile({ referralsAvailable: value });
+      await updateProfile({ [field]: value });
     } catch (err) {
       toast(err instanceof ApiError ? err.message : 'Could not save that change. Try again.', 'error');
     }
@@ -69,9 +69,9 @@ export default function SettingsPage() {
   }
 
   return (
-    <>
+    <div className="portal-narrow">
       <div className="portal-page-head">
-        <h1>Settings &amp; Privacy</h1>
+        <h1>Settings</h1>
         <p>Control what other members can see and how you show up in Discover.</p>
       </div>
 
@@ -85,8 +85,18 @@ export default function SettingsPage() {
         <p className="desc">
           {currentUser.onboardingComplete && currentUser.visible
             ? "Your profile is complete, so you're automatically visible in Discover."
-            : <>Finish your profile from your <Link href="/portal/profile" style={{ color: 'var(--moss)', fontWeight: 600 }}>Profile</Link> page to appear in Discover.</>}
+            : <>Finish your profile from your <Link href="/portal/profile" className="text-link">Profile</Link> page to appear in Discover.</>}
         </p>
+        <div className="settings-row" id="mentoring">
+          <div className="copy">
+            <strong>Open to mentoring</strong>
+            <span>Shows a Mentoring pill on your profile, lists you under &ldquo;Open to mentoring&rdquo; in Discover, and lets members send you a mentorship request.</span>
+          </div>
+          <label className="switch">
+            <input aria-label="Open to mentoring" type="checkbox" checked={currentUser.mentoringAvailable} onChange={e => toggleOpenTo('mentoringAvailable', e.target.checked)} />
+            <span className="track" />
+          </label>
+        </div>
         {currentUser.isProfessional && (
           <div className="settings-row">
             <div className="copy">
@@ -94,7 +104,7 @@ export default function SettingsPage() {
               <span>Shown as a note on your profile and offered as a request reason. A referral is never guaranteed, this only signals you&apos;re open to the conversation.</span>
             </div>
             <label className="switch">
-              <input aria-label="Open to referral conversations" type="checkbox" checked={currentUser.referralsAvailable} onChange={e => toggleReferrals(e.target.checked)} />
+              <input aria-label="Open to referral conversations" type="checkbox" checked={currentUser.referralsAvailable} onChange={e => toggleOpenTo('referralsAvailable', e.target.checked)} />
               <span className="track" />
             </label>
           </div>
@@ -153,15 +163,15 @@ export default function SettingsPage() {
           They aren&apos;t told. Unblocking doesn&apos;t restore a connection that ended; either of you can send a new request.
         </p>
         {state.blocked.length === 0 ? (
-          <p className="desc muted-note">You haven&apos;t blocked anyone.</p>
+          <p className="desc">You haven&apos;t blocked anyone.</p>
         ) : (
           state.blocked.map(b => (
             <div className="settings-row" key={b.id}>
               <div className="blocked-member">
-                <Avatar name={b.name} initials={initialsFromName(b.name)} color="slate" imageUrl={b.avatarUrl} size="sm" />
+                <Avatar name={b.name} imageUrl={b.avatarUrl} size={40} />
                 <strong>{b.name}</strong>
               </div>
-              <button className="btn-outline btn-sm" onClick={() => handleUnblock(b.id, b.name)} disabled={unblockingId === b.id}>
+              <button className="btn-outline" onClick={() => handleUnblock(b.id, b.name)} disabled={unblockingId === b.id}>
                 {unblockingId === b.id ? 'Working…' : 'Unblock'}
               </button>
             </div>
@@ -172,7 +182,7 @@ export default function SettingsPage() {
       <div className="settings-section danger-zone">
         <h2>Deactivate account</h2>
         <p className="desc">Your profile stops appearing in Discover. You can reactivate any time.</p>
-        <button className="btn-outline btn-sm" onClick={handleDeactivate}>Deactivate account</button>
+        <button className="btn-outline btn-danger" onClick={handleDeactivate}>Deactivate account</button>
       </div>
 
       <div className="settings-section danger-zone">
@@ -181,10 +191,10 @@ export default function SettingsPage() {
           Permanently removes your profile, education, experience, certifications, connections, requests, messages, resumes and
           photo from our systems, and deletes your sign-in account. There is no undo.
         </p>
-        <button className="btn-outline btn-sm btn-danger" onClick={handleDeleteAccount} disabled={deleting}>
+        <button className="btn-outline btn-danger" onClick={handleDeleteAccount} disabled={deleting}>
           {deleting ? 'Deleting…' : 'Delete account permanently'}
         </button>
       </div>
-    </>
+    </div>
   );
 }

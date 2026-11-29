@@ -7,6 +7,7 @@ import { usePortalData } from '../_lib/PortalDataProvider';
 import { useChatWidget } from '../_lib/ChatWidgetProvider';
 import { ApiError } from '../_lib/api';
 import { shortTime, useNow } from '../_lib/time';
+import { profileHref } from '../_lib/relationship';
 import type { Connection, ConnectionRequest } from '../_lib/types';
 import Avatar from './Avatar';
 import { useToast } from './Toast';
@@ -29,13 +30,14 @@ export function useAttentionItems(): AttentionItem[] {
 }
 
 function requestLabel(r: ConnectionRequest, name: string): string {
-  return r.requestType === 'referral' ? `${name} asked you for a referral` : `${name} asked to connect`;
+  if (r.requestType === 'referral') return `${name} asked you for a referral`;
+  if (r.requestType === 'mentorship') return `${name} asked you for mentorship`;
+  return `${name} asked to connect`;
 }
 
 /**
- * The list behind the dashboard's "Needs your attention" card and the top
- * bar's notifications dropdown. `onNavigate` lets the dropdown close itself
- * when a row takes the member somewhere.
+ * The list in the top bar's notifications dropdown. `onNavigate` lets the
+ * dropdown close itself when a row takes the member somewhere.
  */
 export default function AttentionList({
   items,
@@ -70,7 +72,7 @@ export default function AttentionList({
         <CheckCheck size={18} aria-hidden="true" />
         <div>
           <strong>You&apos;re all caught up</strong>
-          <Link href="/portal/discover" className="text-link" onClick={onNavigate}>Find someone new in Discover &rarr;</Link>
+          <Link href="/portal/discover" className="text-link" onClick={onNavigate}>Find someone new in Discover</Link>
         </div>
       </div>
     );
@@ -87,16 +89,16 @@ export default function AttentionList({
           const busy = respondingId === r.id;
           return (
             <li className="attention-row" key={`r${r.id}`}>
-              <Avatar name={other.name} initials={other.initials} color={other.avatarColor} imageUrl={other.avatarUrl} size="sm" />
+              <Avatar name={other.name} imageUrl={other.avatarUrl} size={44} href={profileHref(other.id)} />
               <div className="attention-row-body">
-                <Link href={`/portal/professionals/${other.id}`} className="attention-row-title" onClick={onNavigate}>
+                <Link href={profileHref(other.id)} className="attention-row-title" onClick={onNavigate}>
                   {requestLabel(r, other.name)}
                 </Link>
                 <time className="attention-row-time" dateTime={r.createdAtIso}>{shortTime(r.createdAtIso, now)}</time>
               </div>
               <div className="attention-row-actions">
-                <button className="btn-primary btn-sm" disabled={busy} onClick={() => handleRespond(r.id, 'accepted')}>Accept</button>
-                <button className="btn-outline btn-sm" disabled={busy} onClick={() => handleRespond(r.id, 'declined')}>Decline</button>
+                <button className="btn-outline btn-quiet" disabled={busy} onClick={() => handleRespond(r.id, 'declined')}>Decline</button>
+                <button className="btn-outline" disabled={busy} onClick={() => handleRespond(r.id, 'accepted')}>Accept</button>
               </div>
             </li>
           );
@@ -114,7 +116,7 @@ export default function AttentionList({
                 onNavigate?.();
               }}
             >
-              <Avatar name={other.name} initials={other.initials} color={other.avatarColor} imageUrl={other.avatarUrl} size="sm" />
+              <Avatar name={other.name} imageUrl={other.avatarUrl} size={44} />
               <div className="attention-row-body">
                 <span className="attention-row-title">
                   {other.name}

@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.core.files.base import ContentFile
 from django.db.models import Max, Q
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
@@ -101,6 +102,37 @@ def _blocked_ids(user):
     return {b if a == user.id else a for a, b in pairs}
 
 
+def _connected_ids(user):
+    """Everyone this user has a live connection with."""
+    pairs = Connection.objects.filter(Q(member_a=user) | Q(member_b=user)).exclude(status="cancelled").values_list(
+        "member_a_id", "member_b_id"
+    )
+    return {b if a == user.id else a for a, b in pairs}
+
+
+def _mutual_counts(user, member_ids, mine=None):
+    """For each of member_ids, how many of this user's connections they are
+    also connected to. Two queries however many members are asked about (one
+    if the caller already has the user's own connections as `mine`)."""
+    member_ids = set(member_ids)
+    if mine is None:
+        mine = _connected_ids(user)
+    if not mine or not member_ids:
+        return {}
+    pairs = (
+        Connection.objects.exclude(status="cancelled")
+        .filter(Q(member_a_id__in=member_ids, member_b_id__in=mine) | Q(member_a_id__in=mine, member_b_id__in=member_ids))
+        .values_list("member_a_id", "member_b_id")
+    )
+    counts = {}
+    for a, b in pairs:
+        if a in member_ids and b in mine:
+            counts[a] = counts.get(a, 0) + 1
+        if b in member_ids and a in mine:
+            counts[b] = counts.get(b, 0) + 1
+    return counts
+
+
 # How long someone has to wait before asking a member again after that member
 # declined them - long enough that "no" sticks, short enough that it isn't
 # permanent (blocking is the permanent option).
@@ -153,6 +185,11 @@ class MemberProfileView(generics.RetrieveAPIView):
     def get_queryset(self):
         # A block hides both people's profiles from each other.
         return _visible_profiles().exclude(user_id__in=_blocked_ids(self.request.user))
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["mutual_counts"] = _mutual_counts(self.request.user, [self.kwargs["user_id"]])
+        return context
 
 
 # --- Education / experience / certifications --------------------------------
@@ -384,6 +421,10 @@ upload_avatar.cls.throttle_scope = "uploads"
 class ProfessionalListView(generics.ListAPIView):
     serializer_class = ProfileSerializer
 
+    @cached_property
+    def connected_ids(self):
+        return _connected_ids(self.request.user)
+
     def get_queryset(self):
         # Anyone with a fully completed profile is discoverable - student or
         # professional, not just the latter (see Profile.is_actually_complete).
@@ -397,19 +438,14 @@ class ProfessionalListView(generics.ListAPIView):
         params = self.request.query_params
         has_filters = bool(
             params.get("search") or params.get("company") or params.get("industry")
-            or params.get("university") or params.get("referralsAvailable") == "true"
+            or params.get("university") or params.get("city")
+            or params.get("referralsAvailable") == "true" or params.get("mentoringAvailable") == "true"
         )
 
         qs = _visible_profiles().filter(onboarding_complete=True).exclude(user=user).exclude(user_id__in=_blocked_ids(user))
 
         if not has_filters:
-            connected_ids = set()
-            pairs = Connection.objects.filter(Q(member_a=user) | Q(member_b=user)).exclude(status="cancelled").values_list(
-                "member_a_id", "member_b_id"
-            )
-            for a, b in pairs:
-                connected_ids.add(b if a == user.id else a)
-            qs = qs.exclude(user_id__in=connected_ids)
+            qs = qs.exclude(user_id__in=self.connected_ids)
 
         if search := params.get("search"):
             qs = qs.filter(
@@ -425,11 +461,94 @@ class ProfessionalListView(generics.ListAPIView):
             qs = qs.filter(industry__icontains=industry)
         if university := params.get("university"):
             qs = qs.filter(university__icontains=university)
+        if city := params.get("city"):
+            qs = qs.filter(location__icontains=city)
         if params.get("referralsAvailable") == "true":
             qs = qs.filter(referrals_available=True)
+        if params.get("mentoringAvailable") == "true":
+            qs = qs.filter(mentoring_available=True)
         # Each card includes education/experience/certifications. Without
         # prefetching, that's 3 more queries per profile - 60 extra per page.
         return qs.order_by("name").prefetch_related("education", "experience", "certifications")
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        profiles = page if page is not None else list(queryset)
+        context = self.get_serializer_context()
+        context["mutual_counts"] = _mutual_counts(request.user, [p.user_id for p in profiles], self.connected_ids)
+        data = ProfileSerializer(profiles, many=True, context=context).data
+        return self.get_paginated_response(data) if page is not None else Response(data)
+
+
+# --- Home -------------------------------------------------------------------
+
+SUGGESTION_COUNT = 3
+# Only the best-ranked friends-of-friends are looked up, so someone with a
+# huge network doesn't turn this into a huge query.
+SUGGESTION_POOL = 60
+
+
+@api_view(["GET"])
+def home(request):
+    """What the Home page needs beyond the usual snapshot: how many members
+    are open to mentoring and to referrals, and a few people you may know.
+
+    Suggestions come from the connections table alone: people connected to
+    my connections, most mutual connections first, then members from my
+    university, then from my city."""
+    user = request.user
+    expire_stale_requests(user)
+    connected = _connected_ids(user)
+    reachable = (
+        _visible_profiles().filter(onboarding_complete=True).exclude(user=user).exclude(user_id__in=_blocked_ids(user))
+    )
+
+    pending_pairs = ConnectionRequest.objects.filter(Q(from_user=user) | Q(to_user=user), status="pending").values_list(
+        "from_user_id", "to_user_id"
+    )
+    pending = {b if a == user.id else a for a, b in pending_pairs}
+    candidates = reachable.exclude(user_id__in=connected | pending).prefetch_related(
+        "education", "experience", "certifications"
+    )
+
+    mutual = {}
+    if connected:
+        pairs = (
+            Connection.objects.exclude(status="cancelled")
+            .filter(Q(member_a_id__in=connected) | Q(member_b_id__in=connected))
+            .values_list("member_a_id", "member_b_id")
+        )
+        for a, b in pairs:
+            for friend, other in ((a, b), (b, a)):
+                if friend in connected and other != user.id and other not in connected:
+                    mutual[other] = mutual.get(other, 0) + 1
+
+    ranked = sorted(mutual, key=lambda member_id: (-mutual[member_id], member_id))[:SUGGESTION_POOL]
+    by_id = {p.user_id: p for p in candidates.filter(user_id__in=ranked)}
+    picked = [(by_id[member_id], "mutual") for member_id in ranked if member_id in by_id][:SUGGESTION_COUNT]
+
+    me = Profile.objects.filter(user=user).only("university", "location").first()
+    fallbacks = (("university", "university", me.university), ("city", "location", me.location)) if me else ()
+    for reason, field, value in fallbacks:
+        need = SUGGESTION_COUNT - len(picked)
+        if need <= 0 or not value.strip():
+            continue
+        more = candidates.exclude(user_id__in=[p.user_id for p, _ in picked]).filter(**{f"{field}__iexact": value.strip()})
+        picked += [(p, reason) for p in more.order_by("name")[:need]]
+
+    context = {"request": request, "mutual_counts": mutual}
+    suggestions = []
+    for profile, reason in picked:
+        row = ProfileSerializer(profile, context=context).data
+        row["reason"] = reason
+        suggestions.append(row)
+
+    return Response({
+        "mentoringCount": reachable.filter(mentoring_available=True).count(),
+        "referralsCount": reachable.filter(referrals_available=True).count(),
+        "suggestions": suggestions,
+    })
 
 
 # --- Connection requests ----------------------------------------------------
@@ -464,6 +583,8 @@ class ConnectionRequestListCreateView(generics.ListCreateAPIView):
             raise ValidationError("That member isn't available to connect with.")
         if serializer.validated_data["request_type"] == "referral" and not target.referrals_available:
             raise ValidationError("This member isn't taking referral requests right now.")
+        if serializer.validated_data["request_type"] == "mentorship" and not target.mentoring_available:
+            raise ValidationError("This member isn't taking mentorship requests right now.")
 
         # A plain "does an open request already exist" check has a race: two
         # near-simultaneous sends (a double-click, a flaky retry) can both

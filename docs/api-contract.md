@@ -55,6 +55,11 @@ referralsAvailable  boolean, default false. The one visibility opt-in left - a v
                     professional is discoverable by default (see Discover below); this only
                     controls whether "referral" is offered as a request reason and shown as
                     a note on their profile.
+mentoringAvailable  boolean, default false. Any member, student or professional, can turn it on.
+                    Shown as a Mentoring pill, filterable in Discover, and required before
+                    anyone can send them a `mentorship` request.
+mutualCount         integer, READ-ONLY. How many of the caller's connections this member is also
+                    connected to (cancelled connections don't count). Always 0 on your own profile.
 isProfessional      boolean, default false. Self-serve - a member sets this themselves to list
                     in Discover. The backend rejects `isProfessional: true` with a 400 unless
                     `company` and `role` are both non-blank (either already saved or sent in
@@ -101,18 +106,37 @@ Lists every member who has **finished onboarding** (students and professionals a
 | `page` | Page number, default 1 |
 | `search` | Case-insensitive match on name, headline, role, company or skills |
 | `company`, `industry`, `university` | Case-insensitive partial match |
+| `city` | Case-insensitive partial match on `location` |
 | `referralsAvailable=true` | Only people open to referral conversations |
+| `mentoringAvailable=true` | Only people open to mentoring |
+
+Each profile in the results carries its `mutualCount`. It is worked out for the whole page in one extra query, not per profile.
+
+## Home
+
+`GET /api/home/` returns what the Home page needs beyond profile, requests and connections:
+
+```text
+mentoringCount   members open to mentoring
+referralsCount   members open to referrals
+suggestions      up to 3 profiles, each with mutualCount and a `reason`
+reason           mutual | university | city
+```
+
+Both counts cover the same members Discover would show you (finished onboarding, not hidden, suspended or blocked in either direction) and never include you.
+
+Suggestions are people you may know, computed from the connections table on each request and never stored. First, members connected to your connections, most mutual connections first. If that gives fewer than 3, members whose `university` matches yours, then members whose `location` matches yours (both case-insensitive, whole value). Never suggested: you, your connections, anyone blocked in either direction, anyone with a pending request with you in either direction, and anyone hidden, suspended or without a finished profile.
 
 ## Connection requests
 
 ```text
 id, fromId, toId, requestType, message, status, createdAt, updatedAt
-requestType   connect | referral
+requestType   connect | referral | mentorship
 status        pending | accepted | declined | cancelled | expired
 updatedAt     when the status last changed (for a finished request, when it ended)
 ```
 
-`connect` is a general "let's talk" request, available for any verified professional. `referral` is only offered when the recipient's `referralsAvailable` is true - it's a bigger, more specific ask (being referred for a job), not a general-purpose category like the old `networking`/`mentorship` split.
+`connect` is a general "let's talk" request, available for anyone in Discover. The other two are bigger, more specific asks and each needs the recipient to have opted in: `referral` (being referred for a job) needs `referralsAvailable`, and `mentorship` needs `mentoringAvailable`. Sending either to someone who hasn't opted in returns 400.
 
 A request that stays pending for 30 days with no answer becomes `expired`. This happens lazily whenever either member's requests are listed, synced or acted on, so `/api/sync/` changes version when it happens. Expiry isn't a decline: it starts no cooldown, and the sender can send a new request straight away. An expired request can't be accepted, declined or cancelled (404).
 

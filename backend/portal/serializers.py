@@ -83,6 +83,10 @@ class ProfileSerializer(serializers.ModelSerializer):
         required=False,
     )
     referralsAvailable = serializers.BooleanField(source="referrals_available", required=False)
+    mentoringAvailable = serializers.BooleanField(source="mentoring_available", required=False)
+    # How many connections the viewer shares with this member. The view works
+    # it out for the whole page at once and passes it in through the context.
+    mutualCount = serializers.SerializerMethodField()
     # Self-serve: a member can set this to True themselves, but only once
     # company + role are filled in (checked in update() below, since it needs
     # both the incoming and already-saved values). No admin review - see
@@ -122,6 +126,8 @@ class ProfileSerializer(serializers.ModelSerializer):
             "bio",
             "skills",
             "referralsAvailable",
+            "mentoringAvailable",
+            "mutualCount",
             "isProfessional",
             "hidden",
             "deactivated",
@@ -139,6 +145,9 @@ class ProfileSerializer(serializers.ModelSerializer):
     def validate_skills(self, skills):
         # Skills render as React list keys, so drop repeats (first one wins).
         return list(dict.fromkeys(skill for skill in skills if skill))
+
+    def get_mutualCount(self, obj):
+        return self.context.get("mutual_counts", {}).get(obj.user_id, 0)
 
     def get_termsAccepted(self, obj):
         return obj.terms_accepted_at is not None

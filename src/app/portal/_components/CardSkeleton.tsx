@@ -1,17 +1,12 @@
 export default function CardSkeleton() {
   return (
     <div className="member-card" aria-hidden="true">
-      <div className="member-card-head">
-        <span className="avatar avatar-md skeleton" />
-        <div className="member-card-id" style={{ flex: 1 }}>
-          <div className="skeleton" style={{ height: 16, width: '65%', borderRadius: 4 }} />
-          <div className="skeleton" style={{ height: 11, width: '50%', borderRadius: 4, marginTop: 9 }} />
-        </div>
-      </div>
-      <div className="skeleton" style={{ height: 11, width: '85%', borderRadius: 4 }} />
-      <div className="skeleton" style={{ height: 11, width: '60%', borderRadius: 4 }} />
+      <span className="avatar skeleton" style={{ width: 88, height: 88 }} />
+      <div className="skeleton" style={{ height: 14, width: '60%', marginTop: 12 }} />
+      <div className="skeleton" style={{ height: 11, width: '80%', marginTop: 8 }} />
+      <div className="skeleton" style={{ height: 11, width: '45%', marginTop: 24 }} />
       <div className="member-card-foot">
-        <div className="skeleton" style={{ height: 11, width: '35%', borderRadius: 4 }} />
+        <div className="skeleton" style={{ height: 32, width: '100%', borderRadius: 16 }} />
       </div>
     </div>
   );

@@ -1,38 +1,38 @@
-import { BriefcaseBusiness } from 'lucide-react';
+import Link from 'next/link';
+import { initialsFromName } from '../_lib/PortalDataProvider';
 
+/**
+ * A member's photo, or their initials on a soft grey circle when they have
+ * none. `size` is in pixels. With `href` the photo links to that profile.
+ */
 export default function Avatar({
   name,
-  initials,
-  color,
-  size = 'md',
   imageUrl,
-  professional = false,
+  size,
+  ring = false,
+  href,
 }: {
   name: string;
-  initials: string;
-  color: string;
-  size?: 'sm' | 'md' | 'lg';
   imageUrl?: string;
-  // Listing as a mentor/professional is self-serve and nobody checks the
-  // employer, so this badge only says "listed as a professional". It must
-  // never look like a verification mark (no check icon, no "verified").
-  professional?: boolean;
+  size: number;
+  ring?: boolean;
+  href?: string;
 }) {
+  const className = `avatar${ring ? ' ring' : ''}`;
+  const style = { width: size, height: size, fontSize: Math.round(size * 0.32) };
   const inner = imageUrl ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={imageUrl} alt={name} className={`avatar avatar-${size} avatar-photo`} />
+    <img src={imageUrl} alt={name} className={className} style={style} />
   ) : (
-    <span className={`avatar avatar-${size} avatar-${color}`} role="img" aria-label={name}>
-      {initials}
+    <span className={className} style={style} role="img" aria-label={name}>
+      {initialsFromName(name)}
     </span>
   );
 
-  if (!professional) return inner;
-
+  if (!href) return inner;
   return (
-    <span className={`avatar-wrap avatar-wrap-${size}`}>
+    <Link href={href} className="avatar-link" aria-label={`${name}'s profile`}>
       {inner}
-      <BriefcaseBusiness className="avatar-pro-badge" role="img" aria-label="Mentor/professional" />
-    </span>
+    </Link>
   );
 }

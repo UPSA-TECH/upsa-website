@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Users, MessageSquare, Ban, MoreHorizontal, UserMinus } from 'lucide-react';
+import { Users, Ban, MoreHorizontal, UserMinus } from 'lucide-react';
 import { usePortalData } from '../../_lib/PortalDataProvider';
 import { useChatWidget } from '../../_lib/ChatWidgetProvider';
 import { ApiError } from '../../_lib/api';
@@ -87,12 +87,12 @@ function ConnectionMenu({
                   : `Block ${firstName}? Neither of you will be able to see each other's profile or message. You can undo this in Settings.`}
               </p>
               <div className="card-menu-confirm-actions">
-                <button type="button" className="btn-outline btn-sm" onClick={() => setPending(null)} disabled={busy}>
+                <button type="button" className="btn-outline btn-quiet" onClick={() => setPending(null)} disabled={busy}>
                   Back
                 </button>
                 <button
                   type="button"
-                  className="btn-outline btn-sm btn-danger"
+                  className="btn-outline btn-danger"
                   disabled={busy}
                   onClick={() => {
                     if (pending === 'cancel') onCancel();
@@ -137,7 +137,7 @@ export default function ConnectionsPage() {
   return (
     <>
       <div className="portal-page-head">
-        <h1>My Connections</h1>
+        <h1>Connections</h1>
         <p>People you&apos;ve connected with.</p>
       </div>
 
@@ -145,7 +145,7 @@ export default function ConnectionsPage() {
         <div className="empty-state">
           <Users className="empty-state-icon" aria-hidden="true" />
           <span>No connections yet. Accepted requests will show up here.</span>
-          <div className="empty-state-actions"><Link href="/portal/discover" className="btn-outline btn-sm">Browse Discover</Link></div>
+          <div className="empty-state-actions"><Link href="/portal/discover" className="btn-outline">Browse Discover</Link></div>
         </div>
       ) : (
         <div className="member-grid">
@@ -160,15 +160,15 @@ export default function ConnectionsPage() {
                 key={c.id}
                 member={other}
                 className={cancelled ? 'is-cancelled' : ''}
-                meta={`Connected ${c.since.toLowerCase()}`}
+                note={cancelled ? undefined : `Connected ${c.since.toLowerCase()}`}
                 footer={
                   <>
-                    {cancelled ? <StatusPill status={c.status} /> : <span />}
-                    <div className="member-card-actions">
-                      <button className="btn-outline btn-sm" onClick={() => openChat(c.id)}>
-                        <MessageSquare size={15} /> Message
-                      </button>
-                      <ConnectionMenu
+                    {cancelled ? (
+                      <span className="grow"><StatusPill status={c.status} /></span>
+                    ) : (
+                      <button className="btn-outline grow" onClick={() => openChat(c.id)}>Message</button>
+                    )}
+                    <ConnectionMenu
                         member={other}
                         canCancel={!cancelled}
                         busy={busy}
@@ -186,8 +186,7 @@ export default function ConnectionsPage() {
                             'Could not block this member. Try again.'
                           )
                         }
-                      />
-                    </div>
+                    />
                   </>
                 }
               />

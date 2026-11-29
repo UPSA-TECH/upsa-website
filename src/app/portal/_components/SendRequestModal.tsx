@@ -20,9 +20,14 @@ export default function SendRequestModal({
   const toast = useToast();
   const [sending, setSending] = useState(false);
 
-  // Anyone in Discover can be sent a general "connect" request; referral is a
-  // bigger, more specific ask, so it's only offered when the person opted in.
-  const availableTypes: RequestType[] = ['connect', ...(professional.referralsAvailable ? (['referral'] as const) : [])];
+  // Anyone in Discover can be sent a general "connect" request. Mentorship
+  // and referral are bigger asks, so each is only offered when the person
+  // opted in to it.
+  const availableTypes: RequestType[] = [
+    'connect',
+    ...(professional.mentoringAvailable ? (['mentorship'] as const) : []),
+    ...(professional.referralsAvailable ? (['referral'] as const) : []),
+  ];
 
   const [requestType, setRequestType] = useState<RequestType>('connect');
   const [message, setMessage] = useState(
@@ -103,9 +108,9 @@ export default function SendRequestModal({
           )}
 
           <div className="modal-actions">
-            <button type="button" className="btn-outline btn-sm" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary btn-sm" disabled={sending}>
-              {sending ? 'Sending…' : <>Send request &rarr;</>}
+            <button type="button" className="btn-outline btn-quiet" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-outline" disabled={sending}>
+              {sending ? 'Sending…' : 'Send request'}
             </button>
           </div>
         </form>

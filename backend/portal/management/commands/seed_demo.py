@@ -447,6 +447,8 @@ class Command(BaseCommand):
             bio=spec["bio"],
             skills=spec["skills"],
             referrals_available=spec.get("referrals", False),
+            # Every other seeded member, so both pills and the filter have something to show.
+            mentoring_available=index % 2 == 0,
             is_professional=is_pro,
             email_notifications=False,
             terms_accepted_at=timezone.now(),

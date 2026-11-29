@@ -100,8 +100,8 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
           </div>
 
           <div className="modal-actions">
-            <button type="button" className="btn-outline btn-sm" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary btn-sm" disabled={!jobTitle.trim() || !company.trim() || saving}>
+            <button type="button" className="btn-outline btn-quiet" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-outline" disabled={!jobTitle.trim() || !company.trim() || saving}>
               {saving ? 'Saving…' : existing ? 'Save changes' : 'Add'}
             </button>
           </div>

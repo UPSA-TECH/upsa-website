@@ -9,6 +9,7 @@ from .storage import avatar_storage, resume_storage
 REQUEST_TYPE_CHOICES = [
     ("connect", "Connect"),
     ("referral", "Referral"),
+    ("mentorship", "Mentorship"),
 ]
 
 REQUEST_STATUS_CHOICES = [
@@ -51,6 +52,8 @@ class Profile(models.Model):
     # open to being asked for a job referral specifically - a bigger ask than a
     # normal "let's connect" request, worth opting into separately.
     referrals_available = models.BooleanField(default=False)
+    # Open to anyone, student or professional. Gates the "mentorship" request type.
+    mentoring_available = models.BooleanField(default=False)
     # Self-serve: a member sets this themselves once they've filled in
     # company + role (enforced in the serializer), no admin review. There's no
     # real way to verify anyone's claimed employer anyway - LinkedIn has the

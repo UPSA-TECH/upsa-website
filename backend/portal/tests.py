@@ -504,6 +504,122 @@ class PortalApiTests(APITestCase):
         ids = [m["id"] for m in self.client.get(reverse("professionals"), {"company": mentor_profile.company}).data["results"]]
         self.assertIn(self.mentor.id, ids)
 
+    def test_discover_can_filter_by_mentoring_and_city(self):
+        self.complete_profile(self.mentor, mentoringAvailable=True, location="Chicago, IL")
+        other = User.objects.create(username="clerk:houston-pro")
+        self.complete_profile(other, location="Houston, TX")
+
+        self.as_(self.student)
+
+        def found(**params):
+            return [m["id"] for m in self.client.get(reverse("professionals"), params).data["results"]]
+
+        self.assertEqual(found(mentoringAvailable="true"), [self.mentor.id])
+        self.assertEqual(found(city="chicago"), [self.mentor.id])
+        self.assertEqual(found(city="houston"), [other.id])
+
+    # --- mutual connections / home ------------------------------------------
+
+    def member(self, slug, **fields):
+        user = User.objects.create(username=f"clerk:{slug}")
+        self.complete_profile(user, **fields)
+        return user
+
+    def connect(self, a, b):
+        req = ConnectionRequest.objects.create(from_user=a, to_user=b, request_type="connect", status="accepted")
+        return Connection.objects.create(request=req, member_a=a, member_b=b)
+
+    def suggestions(self, user):
+        self.as_(user)
+        res = self.client.get(reverse("home"))
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data["suggestions"]
+
+    def test_mutual_count_on_discover_and_profile(self):
+        me, friend1, friend2, target = (self.member(s) for s in ("me", "friend1", "friend2", "target"))
+        self.connect(me, friend1)
+        self.connect(friend2, me)
+        self.connect(friend1, target)
+        self.connect(target, friend2)
+        # A cancelled connection is not a mutual one.
+        stranger = self.member("stranger")
+        cancelled = self.connect(friend1, stranger)
+        cancelled.status = "cancelled"
+        cancelled.save()
+
+        self.as_(me)
+        rows = {m["id"]: m["mutualCount"] for m in self.client.get(reverse("professionals")).data["results"]}
+        self.assertEqual(rows[target.id], 2)
+        self.assertEqual(rows[stranger.id], 0)
+        self.assertEqual(self.client.get(reverse("member-profile", args=[target.id])).data["mutualCount"], 2)
+
+    def test_suggestions_rank_friends_of_friends_by_mutual_connections(self):
+        me, friend1, friend2, two_mutual, one_mutual = (
+            self.member(s) for s in ("me", "friend1", "friend2", "two-mutual", "one-mutual")
+        )
+        self.member("unrelated", university="Somewhere Else", location="Nowhere")
+        self.connect(me, friend1)
+        self.connect(me, friend2)
+        self.connect(friend1, one_mutual)
+        self.connect(friend1, two_mutual)
+        self.connect(friend2, two_mutual)
+
+        rows = self.suggestions(me)
+        self.assertEqual([r["id"] for r in rows[:2]], [two_mutual.id, one_mutual.id])
+        self.assertEqual([r["mutualCount"] for r in rows[:2]], [2, 1])
+        self.assertEqual(rows[0]["reason"], "mutual")
+        # My own connections are never suggested back to me.
+        self.assertNotIn(friend1.id, [r["id"] for r in rows])
+
+    def test_suggestions_leave_out_blocked_pending_and_hidden_members(self):
+        me, friend = self.member("me"), self.member("friend")
+        self.connect(me, friend)
+        blocked_by_me, blocked_me, asked, asked_me, hidden, suspended, ok = (
+            self.member(s) for s in ("blocked-by-me", "blocked-me", "asked", "asked-me", "hidden", "suspended", "ok")
+        )
+        for other in (blocked_by_me, blocked_me, asked, asked_me, hidden, suspended, ok):
+            self.connect(friend, other)
+        Block.objects.create(blocker=me, blocked=blocked_by_me)
+        Block.objects.create(blocker=blocked_me, blocked=me)
+        ConnectionRequest.objects.create(from_user=me, to_user=asked, request_type="connect")
+        ConnectionRequest.objects.create(from_user=asked_me, to_user=me, request_type="connect")
+        Profile.objects.filter(user=hidden).update(hidden=True)
+        Profile.objects.filter(user=suspended).update(deactivated=True)
+
+        self.assertEqual([r["id"] for r in self.suggestions(me)], [ok.id])
+
+    def test_suggestions_fall_back_to_university_then_city(self):
+        me = self.member("me", university="DePaul University", location="Chicago, IL")
+        same_school = self.member("same-school", university="depaul university", location="Austin, TX")
+        same_city = self.member("same-city", university="UIC", location="Chicago, IL")
+        self.member("neither", university="UCF", location="Orlando, FL")
+
+        rows = self.suggestions(me)
+        self.assertEqual([(r["id"], r["reason"]) for r in rows], [(same_school.id, "university"), (same_city.id, "city")])
+
+    def test_home_counts_members_open_to_mentoring_and_referrals(self):
+        me = self.member("me", mentoringAvailable=True, referralsAvailable=True)
+        self.member("mentor-only", mentoringAvailable=True)
+        self.member("both", mentoringAvailable=True, referralsAvailable=True)
+        hidden = self.member("hidden-mentor", mentoringAvailable=True)
+        Profile.objects.filter(user=hidden).update(hidden=True)
+
+        self.as_(me)
+        res = self.client.get(reverse("home"))
+        # I don't count myself, and hidden members don't count.
+        self.assertEqual(res.data["mentoringCount"], 2)
+        self.assertEqual(res.data["referralsCount"], 1)
+
+    def test_mentorship_requests_need_the_member_to_be_open_to_mentoring(self):
+        self.complete_profile(self.mentor)
+        self.complete_profile(self.student)
+        self.as_(self.student)
+        body = {"toId": self.mentor.id, "requestType": "mentorship", "message": "hi"}
+        self.assertEqual(self.client.post(reverse("requests"), body, format="json").status_code, 400)
+
+        Profile.objects.filter(user=self.mentor).update(mentoring_available=True)
+        self.assertEqual(self.client.post(reverse("requests"), body, format="json").status_code, 201)
+
     # --- requests / connections / messages ----------------------------------
 
     def test_full_request_to_message_flow(self):

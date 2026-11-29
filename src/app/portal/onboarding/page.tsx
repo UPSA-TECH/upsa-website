@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
-import { PLACEHOLDER_NAME, initialsFromName, usePortalData } from '../_lib/PortalDataProvider';
+import { PLACEHOLDER_NAME, usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
 import Avatar from '../_components/Avatar';
 import BrandMark from '../_components/BrandMark';
@@ -124,9 +124,7 @@ export default function OnboardingPage() {
             <div className="progress-track">
               <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
             </div>
-            <span style={{ fontFamily: "'Geist Mono', monospace", fontSize: 12, color: 'var(--ink-3)', flexShrink: 0 }}>
-              {progressPercent}% complete
-            </span>
+            <span className="progress-label">{progressPercent}% complete</span>
           </div>
 
           {step === 1 && (
@@ -137,12 +135,10 @@ export default function OnboardingPage() {
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, margin: '10px 0 26px' }}>
                 <Avatar
                   name={name || 'You'}
-                  initials={initialsFromName(name)}
-                  color={currentUser.avatarColor}
-                  size="lg"
+                  size={128}
                   imageUrl={previewUrl ?? currentUser.avatarUrl}
                 />
-                <button type="button" className="btn-outline btn-sm" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+                <button type="button" className="btn-outline" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
                   {uploading ? 'Uploading…' : currentUser.hasAvatar || previewUrl ? 'Replace photo' : 'Choose photo'}
                 </button>
                 <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={handlePhotoPick} />
@@ -154,12 +150,11 @@ export default function OnboardingPage() {
               </div>
 
               <button
-                className="btn-primary"
-                style={{ width: '100%', justifyContent: 'center' }}
+                className="btn-outline btn-block"
                 onClick={() => setStep(2)}
                 disabled={(!currentUser.hasAvatar && !previewUrl) || !name.trim()}
               >
-                Continue &rarr;
+                Continue
               </button>
               {(!currentUser.hasAvatar && !previewUrl) || !name.trim() ? (
                 <p className="hint" style={{ marginTop: 10, textAlign: 'center' }}>A photo and your name are required to continue.</p>
@@ -222,9 +217,9 @@ export default function OnboardingPage() {
               )}
 
               <div style={{ display: 'flex', gap: 10 }}>
-                <button className="btn-outline" onClick={() => setStep(1)}>Back</button>
-                <button className="btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setStep(3)} disabled={!typeReady}>
-                  Continue &rarr;
+                <button className="btn-outline btn-quiet" onClick={() => setStep(1)}>Back</button>
+                <button className="btn-outline" style={{ flex: 1 }} onClick={() => setStep(3)} disabled={!typeReady}>
+                  Continue
                 </button>
               </div>
             </>
@@ -251,8 +246,8 @@ export default function OnboardingPage() {
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '18px 0', cursor: 'pointer' }}>
                 <input type="checkbox" checked={agreedToTerms} onChange={e => setAgreedToTerms(e.target.checked)} style={{ marginTop: 3 }} />
                 <span className="sub" style={{ margin: 0 }}>
-                  I agree to the <Link href="/terms" target="_blank" className="portal-guest-back" style={{ display: 'inline' }}>Terms of Service</Link> and{' '}
-                  <Link href="/privacy" target="_blank" className="portal-guest-back" style={{ display: 'inline' }}>Privacy Policy</Link>.
+                  I agree to the <Link href="/terms" target="_blank" className="text-link">Terms of Service</Link> and{' '}
+                  <Link href="/privacy" target="_blank" className="text-link">Privacy Policy</Link>.
                 </span>
               </label>
 
@@ -261,9 +256,9 @@ export default function OnboardingPage() {
               )}
 
               <div style={{ display: 'flex', gap: 10 }}>
-                <button className="btn-outline" onClick={() => setStep(2)}>Back</button>
-                <button className="btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={finish} disabled={!canFinish || finishing}>
-                  {finishing ? 'Finishing…' : 'Finish setup →'}
+                <button className="btn-outline btn-quiet" onClick={() => setStep(2)}>Back</button>
+                <button className="btn-outline" style={{ flex: 1 }} onClick={finish} disabled={!canFinish || finishing}>
+                  {finishing ? 'Finishing…' : 'Finish setup'}
                 </button>
               </div>
             </>

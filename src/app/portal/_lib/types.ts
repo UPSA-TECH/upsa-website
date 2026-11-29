@@ -34,8 +34,6 @@ export type Certification = {
 export type Member = {
   id: string;
   name: string;
-  initials: string;
-  avatarColor: string;
   avatarUrl?: string;
   hasAvatar: boolean;
   headline: string;
@@ -50,6 +48,10 @@ export type Member = {
   // A listed professional is discoverable by default; this is the one
   // remaining opt-in, for whether "referral" is offered as a request reason.
   referralsAvailable: boolean;
+  // Open to being asked for mentorship. Any member can turn it on.
+  mentoringAvailable: boolean;
+  // Connections I share with this member. Always 0 on my own profile.
+  mutualCount: number;
   isProfessional: boolean;
   visible: boolean;
   // Suspended by an admin - unlike self-deactivation, the member can't undo it.
@@ -65,11 +67,12 @@ export type Member = {
 // 'expired': pending for 30 days with no answer (set by the backend).
 export type RequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
 
-export type RequestType = 'connect' | 'referral';
+export type RequestType = 'connect' | 'referral' | 'mentorship';
 
 export const REQUEST_TYPE_LABELS: Record<RequestType, string> = {
   connect: 'Connect',
-  referral: 'Referral request',
+  referral: 'Referral',
+  mentorship: 'Mentorship',
 };
 
 export type ConnectionRequest = {
@@ -127,4 +130,11 @@ export type BlockedMember = {
   blockedAt: string;
 };
 
-export const AVATAR_COLORS = ['moss', 'gold', 'teal', 'plum', 'clay', 'slate'] as const;
+// Why someone is suggested on Home: shared connections, or the same school or city.
+export type SuggestionReason = 'mutual' | 'university' | 'city';
+
+export type HomeData = {
+  mentoringCount: number;
+  referralsCount: number;
+  suggestions: { member: Member; reason: SuggestionReason }[];
+};

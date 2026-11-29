@@ -89,8 +89,8 @@ export default function EducationModal({ existing, onClose }: { existing: Educat
           </label>
 
           <div className="modal-actions">
-            <button type="button" className="btn-outline btn-sm" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary btn-sm" disabled={!school.trim() || saving}>
+            <button type="button" className="btn-outline btn-quiet" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-outline" disabled={!school.trim() || saving}>
               {saving ? 'Saving…' : existing ? 'Save changes' : 'Add'}
             </button>
           </div>

@@ -1,26 +1,37 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { SearchX } from 'lucide-react';
 import { usePortalData } from '../../_lib/PortalDataProvider';
 import { ApiError } from '../../_lib/api';
 import type { Member } from '../../_lib/types';
-import { SearchX } from 'lucide-react';
 import CardSkeleton from '../../_components/CardSkeleton';
-import MemberCard, { BrowseFooter } from '../../_components/MemberCard';
+import MemberCard from '../../_components/MemberCard';
 import { useToast } from '../../_components/Toast';
 
-const EMPTY_TEXT = { search: '', company: '', industry: '', university: '' };
+const EMPTY_TEXT = { university: '', industry: '', city: '' };
 
 export default function DiscoverPage() {
+  // useSearchParams needs a Suspense boundary to keep the page statically buildable.
+  return (
+    <Suspense fallback={null}>
+      <Discover />
+    </Suspense>
+  );
+}
+
+function Discover() {
   const { loadProfessionals, getCachedProfessionals } = usePortalData();
   const toast = useToast();
-  // Dashboard fetches this exact unfiltered query too - if it (or an earlier
-  // visit to this page) already ran this session, show it immediately
-  // instead of blanking to a skeleton, so switching back and forth between
-  // Dashboard and Discover doesn't re-flash a loading state for data that's
-  // already sitting right there. Only used for the initial render and the
-  // search effect's very first run (see hasMountedRef below), so it doesn't
-  // matter that this isn't re-evaluated after that.
+  const router = useRouter();
+  const params = useSearchParams();
+  // The search term lives in the URL: the top bar's search box sets it.
+  const search = params.get('search')?.trim() ?? '';
+
+  // If an earlier visit already loaded the unfiltered list, show it
+  // immediately instead of blanking to a skeleton. Only used for the first
+  // render and the search effect's first run (see hasMountedRef below).
   const initialCache = getCachedProfessionals();
   const hasMountedRef = useRef(false);
   const [results, setResults] = useState<Member[]>(() => initialCache ?? []);
@@ -33,7 +44,9 @@ export default function DiscoverPage() {
   // typing doesn't fire a request per keystroke).
   const [text, setText] = useState(EMPTY_TEXT);
   const [applied, setApplied] = useState(EMPTY_TEXT);
-  const [referralsOnly, setReferralsOnly] = useState(false);
+  // Home's "Find a mentor" and "Get a referral" cards link here with these on.
+  const [mentoringOnly, setMentoringOnly] = useState(() => params.get('mentoring') === '1');
+  const [referralsOnly, setReferralsOnly] = useState(() => params.get('referrals') === '1');
 
   // Bumped on every new search so a slow "load more" from an old search can't
   // append its results to a newer one.
@@ -41,36 +54,26 @@ export default function DiscoverPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const next = { ...text, search: text.search.trim() };
-      // Bail out if nothing actually changed (e.g. the debounce firing once on
-      // mount with the same empty filters) - setting a new-but-equal object
-      // still re-triggers the search effect below since it compares by
-      // reference, which was showing up as the results grid flashing back to
-      // its loading skeleton right after the page had already loaded.
+      // Keep the same object when nothing changed, or the search effect
+      // below re-runs and the grid flashes for no reason.
       setApplied(prev =>
-        prev.search === next.search && prev.company === next.company &&
-        prev.industry === next.industry && prev.university === next.university
-          ? prev
-          : next
+        prev.university === text.university && prev.industry === text.industry && prev.city === text.city ? prev : text
       );
     }, 300);
     return () => window.clearTimeout(timer);
   }, [text]);
 
-  const filters = { ...applied, referralsAvailable: referralsOnly };
+  const filters = { ...applied, search, mentoringAvailable: mentoringOnly, referralsAvailable: referralsOnly };
 
   useEffect(() => {
     const id = ++searchId.current;
-    const isDefaultQuery = !applied.search && !applied.company && !applied.industry && !applied.university && !referralsOnly;
+    const isDefaultQuery = !search && !applied.university && !applied.industry && !applied.city && !mentoringOnly && !referralsOnly;
     // Only the very first run, and only when it's the exact cached query, can
-    // skip the loading flash - an actual search (or any later refetch) still
-    // shows it, that's real "fetching new results" feedback, not a false blink.
+    // skip the loading state. A real search still shows it.
     const skipLoadingFlash = !hasMountedRef.current && isDefaultQuery && initialCache !== null;
     hasMountedRef.current = true;
-    // A fresh search is starting - not derivable from existing state, so this
-    // has to be an explicit flag rather than a computed value.
     if (!skipLoadingFlash) setLoading(true);
-    loadProfessionals({ ...applied, referralsAvailable: referralsOnly })
+    loadProfessionals(filters)
       .then(res => {
         if (searchId.current !== id) return;
         setResults(res.members);
@@ -84,7 +87,7 @@ export default function DiscoverPage() {
         if (searchId.current === id) setLoading(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applied, referralsOnly]);
+  }, [search, applied, mentoringOnly, referralsOnly]);
 
   async function loadMore() {
     const id = searchId.current;
@@ -105,69 +108,79 @@ export default function DiscoverPage() {
   function resetFilters() {
     setText(EMPTY_TEXT);
     setApplied(EMPTY_TEXT);
+    setMentoringOnly(false);
     setReferralsOnly(false);
+    if (search) router.replace('/portal/discover');
   }
 
-  const hasFilters = text.search || text.company || text.industry || text.university || referralsOnly;
+  const hasFilters = Boolean(search || text.university || text.industry || text.city || mentoringOnly || referralsOnly);
 
   return (
     <>
       <div className="portal-page-head">
         <h1>Discover</h1>
-        <p>Find UPSA professionals and mentors by company, industry, or university, and reach out directly.</p>
+        <p>Find UPSA members open to mentoring or referrals, and connect with them directly.</p>
       </div>
 
-      <div className="filter-bar">
-        <div className="filter-field" style={{ minWidth: 220 }}>
-          <label htmlFor="f-search">Search</label>
-          <input id="f-search" placeholder="Name, role, or skill" value={text.search} onChange={e => setText(t => ({ ...t, search: e.target.value }))} />
-        </div>
-        <div className="filter-field">
-          <label htmlFor="f-company">Company</label>
-          <input id="f-company" placeholder="Any company" value={text.company} onChange={e => setText(t => ({ ...t, company: e.target.value }))} />
-        </div>
-        <div className="filter-field">
-          <label htmlFor="f-industry">Industry</label>
-          <input id="f-industry" placeholder="Any industry" value={text.industry} onChange={e => setText(t => ({ ...t, industry: e.target.value }))} />
-        </div>
-        <div className="filter-field">
-          <label htmlFor="f-university">University</label>
-          <input id="f-university" placeholder="Any university" value={text.university} onChange={e => setText(t => ({ ...t, university: e.target.value }))} />
-        </div>
-        <div className="filter-checks">
-          <label className="filter-check">
-            <input type="checkbox" checked={referralsOnly} onChange={e => setReferralsOnly(e.target.checked)} /> Open to referrals
-          </label>
-        </div>
-        {!!hasFilters && <button className="filter-reset" onClick={resetFilters}>Clear filters</button>}
+      <div className="p-card filter-bar">
+        <label className="filter-toggle">
+          <input type="checkbox" checked={mentoringOnly} onChange={e => setMentoringOnly(e.target.checked)} /> Open to mentoring
+        </label>
+        <label className="filter-toggle">
+          <input type="checkbox" checked={referralsOnly} onChange={e => setReferralsOnly(e.target.checked)} /> Open to referrals
+        </label>
+        <input
+          className="filter-input"
+          aria-label="University"
+          placeholder="University"
+          value={text.university}
+          onChange={e => setText(t => ({ ...t, university: e.target.value }))}
+        />
+        <input
+          className="filter-input"
+          aria-label="Industry"
+          placeholder="Industry"
+          value={text.industry}
+          onChange={e => setText(t => ({ ...t, industry: e.target.value }))}
+        />
+        <input
+          className="filter-input"
+          aria-label="City"
+          placeholder="City"
+          value={text.city}
+          onChange={e => setText(t => ({ ...t, city: e.target.value }))}
+        />
       </div>
 
       <p className="filter-count">
-        {loading ? 'Searching…' : `${results.length}${hasMore ? '+' : ''} member${results.length === 1 && !hasMore ? '' : 's'} found`}
+        <span>
+          {loading
+            ? 'Searching…'
+            : `${results.length}${hasMore ? '+' : ''} member${results.length === 1 && !hasMore ? '' : 's'}${search ? ` for “${search}”` : ''}`}
+        </span>
+        {hasFilters && <button className="text-link" onClick={resetFilters}>Clear filters</button>}
       </p>
 
       {loading && results.length === 0 ? (
         <div className="member-grid">
-          {Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}
+          {Array.from({ length: 8 }).map((_, i) => <CardSkeleton key={i} />)}
         </div>
       ) : results.length === 0 ? (
         <div className="empty-state">
           <SearchX className="empty-state-icon" aria-hidden="true" />
-          <span>No one matches those filters yet. Try clearing a few.</span>
+          <span>No one matches that yet. Try clearing a filter.</span>
         </div>
       ) : (
-        // Re-searching (typing a filter, toggling referrals) keeps the
-        // current cards on screen and just dims them instead of swapping to
-        // the skeleton grid - that swap-back-and-forth is what was reading
-        // as a flicker/blink, since it's not an actual page refresh.
+        // Re-searching keeps the current cards on screen and dims them
+        // instead of swapping to the skeleton grid and back.
         <div style={{ opacity: loading ? 0.5 : 1, transition: 'opacity .15s', pointerEvents: loading ? 'none' : undefined }}>
           <div className="member-grid">
             {results.map(pro => (
-              <MemberCard key={pro.id} member={pro} href={`/portal/professionals/${pro.id}`} footer={<BrowseFooter />} />
+              <MemberCard key={pro.id} member={pro} />
             ))}
           </div>
           {hasMore && (
-            <p style={{ textAlign: 'center', marginTop: 22 }}>
+            <p style={{ textAlign: 'center', marginTop: 16 }}>
               <button className="btn-outline" onClick={loadMore} disabled={loadingMore}>
                 {loadingMore ? 'Loading…' : 'Load more'}
               </button>

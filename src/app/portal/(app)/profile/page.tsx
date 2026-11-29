@@ -1,11 +1,13 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { PLACEHOLDER_NAME, usePortalData } from '../../_lib/PortalDataProvider';
 import type { Education, WorkExperience, Certification } from '../../_lib/types';
 import { ApiError } from '../../_lib/api';
+import { roleLine } from '../../_lib/relationship';
 import Avatar from '../../_components/Avatar';
-import RoleTag from '../../_components/RoleTag';
+import { MemberPills } from '../../_components/Pills';
 import EducationModal from '../../_components/EducationModal';
 import ExperienceModal from '../../_components/ExperienceModal';
 import CertificationModal from '../../_components/CertificationModal';
@@ -150,27 +152,27 @@ export default function ProfilePage() {
   }
 
   return (
-    <>
+    <div className="portal-narrow">
       <div className="profile-head">
         <Avatar
           name={currentUser.name}
-          initials={currentUser.initials}
-          color={currentUser.avatarColor}
           imageUrl={currentUser.avatarUrl}
-          size="lg"
-          professional={currentUser.isProfessional}
+          size={128}
         />
-        <div>
-          <div style={{ marginBottom: 8 }}><RoleTag isStudent={Boolean(currentUser.university && currentUser.major)} isProfessional={currentUser.isProfessional} /></div>
+        <div className="profile-head-info">
           <h1>{currentUser.name}</h1>
-          <div className="sub">{currentUser.headline}</div>
+          <div className="sub">{currentUser.headline || roleLine(currentUser)}</div>
+          <MemberPills member={currentUser} />
           <p className="profile-head-note">This is what other members see when they view your profile.</p>
         </div>
-        {!editing && (
-          <button className="btn-outline btn-sm profile-head-edit" onClick={() => setEditing(true)}>
-            <Pencil size={15} /> Edit profile
-          </button>
-        )}
+        <div className="profile-head-actions">
+          {!editing && (
+            <button className="btn-outline" onClick={() => setEditing(true)}>
+              <Pencil size={15} /> Edit profile
+            </button>
+          )}
+          <Link href="/portal/settings" className="btn-outline btn-quiet">Settings</Link>
+        </div>
       </div>
 
       {editing ? (
@@ -180,13 +182,13 @@ export default function ProfilePage() {
             <label>Profile photo</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               <div className="avatar-edit-wrap">
-                <Avatar name={currentUser.name} initials={currentUser.initials} color={currentUser.avatarColor} imageUrl={currentUser.avatarUrl} size="lg" />
+                <Avatar name={currentUser.name} imageUrl={currentUser.avatarUrl} size={128} />
                 <button type="button" className="avatar-edit-btn" onClick={() => photoInputRef.current?.click()} disabled={photoBusy} aria-label="Change profile photo">
                   <Camera size={16} />
                 </button>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="btn-outline btn-sm" onClick={() => photoInputRef.current?.click()} disabled={photoBusy}>
+                <button type="button" className="btn-outline" onClick={() => photoInputRef.current?.click()} disabled={photoBusy}>
                   {photoBusy ? 'Working…' : currentUser.hasAvatar ? 'Replace photo' : 'Upload photo'}
                 </button>
                 {currentUser.hasAvatar && (
@@ -282,7 +284,7 @@ export default function ProfilePage() {
                     <>
                       <button
                         type="button"
-                        className="btn-outline btn-sm"
+                        className="btn-outline"
                         onClick={listMe}
                         disabled={!hasProfessionalDetails || listingBusy}
                       >
@@ -297,8 +299,8 @@ export default function ProfilePage() {
           </div>
 
           <div className="modal-actions" style={{ justifyContent: 'flex-start' }}>
-            <button className="btn-primary btn-sm" onClick={save}>Save changes</button>
-            <button className="btn-outline btn-sm" onClick={() => setEditing(false)}>Cancel</button>
+            <button className="btn-outline" onClick={save}>Save changes</button>
+            <button className="btn-outline btn-quiet" onClick={() => setEditing(false)}>Cancel</button>
           </div>
         </div>
       ) : (
@@ -382,7 +384,7 @@ export default function ProfilePage() {
                       <strong>{cert.name}</strong>
                       {cert.issuingOrganization && <div className="sub">{cert.issuingOrganization}</div>}
                       {cert.issueDate && <div className="sub">Issued {cert.issueDate}{cert.expirationDate ? ` · Expires ${cert.expirationDate}` : ''}</div>}
-                      {cert.credentialUrl && <a href={cert.credentialUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12.5, color: 'var(--moss)' }}>View credential &rarr;</a>}
+                      {cert.credentialUrl && <a href={cert.credentialUrl} target="_blank" rel="noopener noreferrer" className="text-link">View credential</a>}
                     </div>
                     <div className="entry-row-actions">
                       <button type="button" className="btn-icon" aria-label={`Edit ${cert.name}`} onClick={() => setEditingCertification(cert)}><Pencil size={15} aria-hidden="true" /></button>
@@ -404,13 +406,13 @@ export default function ProfilePage() {
             <h3>Discoverability</h3>
             <div className="pf-card-avail">
               {currentUser.onboardingComplete && currentUser.visible ? (
-                <span className="avail-pill referrals" style={{ background: 'var(--moss-soft)', color: 'var(--moss)' }}>Visible in Discover</span>
+                <span className="tag">Visible in Discover</span>
               ) : (
                 <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>
                   {currentUser.visible ? 'Finish your profile to appear in Discover.' : 'Your account is deactivated - reactivate it in Settings to appear in Discover.'}
                 </span>
               )}
-              {currentUser.referralsAvailable && <span className="avail-pill referrals">Open to referrals</span>}
+              <MemberPills member={currentUser} />
             </div>
           </div>
         </div>
@@ -425,6 +427,6 @@ export default function ProfilePage() {
       {(addingCertification || editingCertification) && (
         <CertificationModal existing={editingCertification} onClose={() => { setAddingCertification(false); setEditingCertification(null); }} />
       )}
-    </>
+    </div>
   );
 }

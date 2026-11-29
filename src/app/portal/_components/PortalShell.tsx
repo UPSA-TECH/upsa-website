@@ -1,59 +1,68 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useClerk } from '@clerk/nextjs';
-import { LayoutDashboard, Compass, Inbox, Users, UserCircle, Settings, LogOut, Menu, X, UserX } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Home, Compass, Inbox, Users, MessageSquare, Search, UserX } from 'lucide-react';
 import { usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
 import Avatar from './Avatar';
-import RoleTag from './RoleTag';
 import BrandMark from './BrandMark';
 import BugReportWidget from './BugReportWidget';
 import NotificationsBell from './NotificationsBell';
 import { useToast } from './Toast';
 
-// Messages isn't here - it already has its own always-visible entry point
-// (the chat dock in the bottom-right corner, see ChatDock), so a second one
-// in the sidebar was just a duplicate way into the same inbox.
-const NAV_ITEMS = [
-  { href: '/portal/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+const TABS = [
+  { href: '/portal/dashboard', label: 'Home', icon: Home },
   { href: '/portal/discover', label: 'Discover', icon: Compass },
-  { href: '/portal/requests', label: 'Requests', icon: Inbox, countKey: 'incoming' as const },
+  { href: '/portal/requests', label: 'Requests', icon: Inbox, count: 'requests' as const },
   { href: '/portal/connections', label: 'Connections', icon: Users },
-  { href: '/portal/profile', label: 'My Profile', icon: UserCircle },
-  { href: '/portal/settings', label: 'Settings', icon: Settings },
+  { href: '/portal/messages', label: 'Messages', icon: MessageSquare, count: 'messages' as const },
 ];
+
+// Searching from anywhere lands on Discover with the term in the URL, which
+// is where Discover reads it from.
+function TopbarSearch() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const urlTerm = pathname === '/portal/discover' ? params.get('search') ?? '' : '';
+  const [term, setTerm] = useState(urlTerm);
+  const [seenUrlTerm, setSeenUrlTerm] = useState(urlTerm);
+  if (urlTerm !== seenUrlTerm) {
+    setSeenUrlTerm(urlTerm);
+    setTerm(urlTerm);
+  }
+
+  return (
+    <form
+      className="topbar-search"
+      role="search"
+      onSubmit={e => {
+        e.preventDefault();
+        const q = term.trim();
+        router.push(q ? `/portal/discover?search=${encodeURIComponent(q)}` : '/portal/discover');
+      }}
+    >
+      <Search size={15} aria-hidden="true" />
+      <input
+        type="search"
+        aria-label="Search members"
+        placeholder="Search members"
+        value={term}
+        onChange={e => setTerm(e.target.value)}
+        maxLength={80}
+      />
+    </form>
+  );
+}
 
 export default function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { signOut } = useClerk();
-  const { currentUser, currentUserId, state, setDeactivated } = usePortalData();
+  const { currentUser, currentUserId, state, setDeactivated, unreadMessageCount } = usePortalData();
   const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const [reactivating, setReactivating] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 4);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  // Without this, the page behind the mobile nav overlay is still scrollable
-  // underneath it - dragging the menu open and scrolling the background at
-  // the same time is exactly what reads as "the whole screen moving".
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [open]);
 
   // Signing in (unlike signing up) skips onboarding, so send anyone who never
   // finished it there instead of showing an empty "New member" profile - and
@@ -66,7 +75,10 @@ export default function PortalShell({ children }: { children: React.ReactNode })
     if (needsOnboarding) router.replace('/portal/onboarding');
   }, [needsOnboarding, router]);
 
-  const incomingCount = state.requests.filter(r => r.toId === currentUserId && r.status === 'pending').length;
+  const counts = {
+    requests: state.requests.filter(r => r.toId === currentUserId && r.status === 'pending').length,
+    messages: unreadMessageCount,
+  };
 
   async function handleReactivate() {
     setReactivating(true);
@@ -82,82 +94,63 @@ export default function PortalShell({ children }: { children: React.ReactNode })
 
   return (
     <div className="portal-shell">
-      <aside className={`portal-sidebar${open ? ' open' : ''}`}>
-        <div className="portal-sidebar-brand">
-          <BrandMark on="dark" />
-        </div>
-
-        <div className="portal-sidebar-user">
-          <Avatar name={currentUser.name} initials={currentUser.initials} color={currentUser.avatarColor} imageUrl={currentUser.avatarUrl} size="md" />
-          <div>
-            <div className="name">{currentUser.name}</div>
-            <div className="role">{currentUser.headline}</div>
-            <div style={{ marginTop: 6 }}><RoleTag isStudent={Boolean(currentUser.university && currentUser.major)} isProfessional={currentUser.isProfessional} /></div>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link href="/portal/dashboard" className="topbar-brand" aria-label="UPSA Mentor Portal home">
+            <BrandMark />
+          </Link>
+          <nav className="topbar-tabs" aria-label="Main">
+            {TABS.map(tab => {
+              const on = pathname === tab.href || Boolean(pathname?.startsWith(`${tab.href}/`));
+              const count = tab.count ? counts[tab.count] : 0;
+              const Icon = tab.icon;
+              return (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  className={`tab${on ? ' on' : ''}`}
+                  aria-current={on ? 'page' : undefined}
+                  aria-label={count > 0 ? `${tab.label}, ${count} new` : tab.label}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <span className="tab-label">{tab.label}</span>
+                  {count > 0 && <span className="tab-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="topbar-right">
+            <Suspense fallback={null}>
+              <TopbarSearch />
+            </Suspense>
+            <NotificationsBell />
+            <span className="topbar-me">
+              <Avatar name={currentUser.name} imageUrl={currentUser.avatarUrl} size={40} href="/portal/profile" />
+            </span>
           </div>
         </div>
+      </header>
 
-        <nav className="portal-nav" aria-label="Portal navigation">
-          {NAV_ITEMS.map(item => {
-            const isActive = pathname === item.href || (item.href !== '/portal/dashboard' && pathname?.startsWith(item.href));
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={isActive ? 'active' : ''}
-                onClick={() => setOpen(false)}
-              >
-                <span className="portal-nav-label"><Icon size={18} strokeWidth={2} />{item.label}</span>
-                {item.countKey === 'incoming' && incomingCount > 0 && <span className="count">{incomingCount}</span>}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="portal-sidebar-foot">
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              signOut(() => router.push('/portal'));
-            }}
-          >
-            <LogOut size={15} strokeWidth={2.25} /> Log out
-          </button>
-          <Link href="/" onClick={() => setOpen(false)}>&larr; Back to unitedpsa.org</Link>
-        </div>
-      </aside>
-
-      <div className="portal-main">
-        <div className={`portal-topbar${scrolled ? ' scrolled' : ''}`}>
-          <button className="portal-mobile-toggle" onClick={() => setOpen(o => !o)} aria-label="Toggle navigation" aria-expanded={open}>
-            {open ? <X size={18} /> : <Menu size={18} />}
-            Menu
-          </button>
-          <NotificationsBell />
-        </div>
-        <div className="portal-content">
-          {currentUser.visible || needsOnboarding ? children : currentUser.suspended ? (
-            <div className="empty-state">
-              <UserX className="empty-state-icon" aria-hidden="true" />
-              <span>Your account has been suspended.</span>
-              <p className="empty-state-note">If you think this is a mistake, contact the UPSA team.</p>
+      <div className="portal-content">
+        {currentUser.visible || needsOnboarding ? children : currentUser.suspended ? (
+          <div className="empty-state">
+            <UserX className="empty-state-icon" aria-hidden="true" />
+            <span>Your account has been suspended.</span>
+            <p className="empty-state-note">If you think this is a mistake, contact the UPSA team.</p>
+          </div>
+        ) : (
+          <div className="empty-state">
+            <UserX className="empty-state-icon" aria-hidden="true" />
+            <span>Your account is deactivated.</span>
+            <div className="empty-state-actions">
+              <button className="btn-outline" onClick={handleReactivate} disabled={reactivating}>
+                {reactivating ? 'Working…' : 'Reactivate account'}
+              </button>
             </div>
-          ) : (
-            <div className="empty-state">
-              <UserX className="empty-state-icon" aria-hidden="true" />
-              <span>Your account is deactivated.</span>
-              <div className="empty-state-actions">
-                <button className="btn-primary btn-sm" onClick={handleReactivate} disabled={reactivating}>
-                  {reactivating ? 'Working…' : 'Reactivate account'}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      {open && <div className="portal-sidebar-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
       <BugReportWidget />
     </div>
   );

@@ -1,8 +1,10 @@
 'use client';
 
 import { MessageSquareOff } from 'lucide-react';
+import Link from 'next/link';
 import { usePortalData } from '../../_lib/PortalDataProvider';
 import { useChatWidget } from '../../_lib/ChatWidgetProvider';
+import { profileHref } from '../../_lib/relationship';
 import { byLatestMessage, shortTime, useNow } from '../../_lib/time';
 import Avatar from '../../_components/Avatar';
 
@@ -15,10 +17,10 @@ export default function MessagesIndexPage() {
     .sort(byLatestMessage);
 
   return (
-    <>
+    <div className="portal-narrow">
       <div className="portal-page-head">
         <h1>Messages</h1>
-        <p>Conversations with your active and past connections. Click one to chat - it opens in a window at the bottom of the screen, so you can keep browsing while you talk.</p>
+        <p>Conversations with your connections. Opening one puts it in a window at the bottom of the screen, so you can keep browsing while you talk.</p>
       </div>
 
       {connections.length === 0 ? (
@@ -27,7 +29,7 @@ export default function MessagesIndexPage() {
           <span>No conversations yet. They start once a connection is accepted.</span>
         </div>
       ) : (
-        <div className="thread-list thread-list-standalone">
+        <div className="thread-list">
           {connections.map(c => {
             const otherId = c.memberIds.find(id => id !== currentUserId)!;
             const other = state.members[otherId];
@@ -35,23 +37,26 @@ export default function MessagesIndexPage() {
             const last = c.lastMessage;
             const unread = isConnectionUnread(c.id);
             return (
-              <button className="thread-item" key={c.id} onClick={() => openChat(c.id)}>
-                <Avatar name={other.name} initials={other.initials} color={other.avatarColor} imageUrl={other.avatarUrl} size="sm" />
-                <div className="thread-item-body">
-                  <div className="thread-item-name">
-                    {other.name}
-                    {unread && <span className="thread-item-unread-dot" aria-label="Unread" />}
-                    {last && (
-                      <time className="thread-item-time" dateTime={last.createdAtIso}>{shortTime(last.createdAtIso, now)}</time>
-                    )}
-                  </div>
-                  <div className="thread-item-preview">{last ? last.text : 'Say hello'}</div>
+              <div className="p-row" key={c.id}>
+                <Avatar name={other.name} imageUrl={other.avatarUrl} size={44} href={profileHref(other.id)} />
+                <div className="row-main">
+                  <p className="t-title t-clip"><Link href={profileHref(other.id)}>{other.name}</Link></p>
+                  <button
+                    type="button"
+                    className={`stretch-btn thread-preview t-clip${unread ? ' unread' : ''}`}
+                    onClick={() => openChat(c.id)}
+                    aria-label={`Open chat with ${other.name}`}
+                  >
+                    {last ? <>{last.senderId === currentUserId && 'You: '}{last.text}</> : 'Say hello'}
+                  </button>
                 </div>
-              </button>
+                {last && <time className="thread-time" dateTime={last.createdAtIso}>{shortTime(last.createdAtIso, now)}</time>}
+                {unread && <span className="unread-dot" aria-label="Unread" />}
+              </div>
             );
           })}
         </div>
       )}
-    </>
+    </div>
   );
 }

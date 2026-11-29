@@ -3,12 +3,14 @@
 import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Check, X, Ban, Inbox, ChevronDown } from 'lucide-react';
+import { Inbox, ChevronDown } from 'lucide-react';
 import { usePortalData } from '../../_lib/PortalDataProvider';
-import { REQUEST_TYPE_LABELS, type ConnectionRequest } from '../../_lib/types';
+import type { ConnectionRequest } from '../../_lib/types';
 import { ApiError } from '../../_lib/api';
+import { profileHref, roleLine } from '../../_lib/relationship';
 import { shortTime, useNow } from '../../_lib/time';
 import Avatar from '../../_components/Avatar';
+import { RequestTypePill } from '../../_components/Pills';
 import StatusPill from '../../_components/StatusPill';
 import { useToast } from '../../_components/Toast';
 
@@ -86,51 +88,45 @@ function Requests() {
     const busy = busyId === r.id;
     const at = inHistory ? r.updatedAtIso : r.createdAtIso;
     return (
-      <div className={`req-card${inHistory ? ' req-card-static req-card-past' : ''}`} key={r.id}>
-        <Link href={`/portal/professionals/${other.id}`}>
-          <Avatar name={other.name} initials={other.initials} color={other.avatarColor} imageUrl={other.avatarUrl} size={inHistory ? 'sm' : 'md'} />
-        </Link>
+      <div className={`req-card${inHistory ? ' req-card-past' : ''}`} key={r.id}>
+        <Avatar name={other.name} imageUrl={other.avatarUrl} size={56} href={profileHref(other.id)} />
         <div className="req-card-body">
           <div className="req-card-top">
-            <Link href={`/portal/professionals/${other.id}`} className="req-card-name">{other.name}</Link>
+            <Link href={profileHref(other.id)} className="req-card-name">{other.name}</Link>
             {/* "Not available" is the sender's wording; the person who declined just sees "Declined". */}
-            {inHistory && <StatusPill status={r.status} label={tab === 'incoming' && r.status === 'declined' ? 'Declined' : undefined} />}
+            {inHistory ? (
+              <StatusPill status={r.status} label={tab === 'incoming' && r.status === 'declined' ? 'Declined' : undefined} />
+            ) : (
+              <RequestTypePill type={r.requestType} />
+            )}
           </div>
           <div className="req-card-sub">
-            {other.role ? `${other.role} · ${other.company}` : other.headline} &middot;{' '}
-            <time dateTime={at}>{shortTime(at, now)}</time>
+            {roleLine(other)} &middot; <time dateTime={at}>{shortTime(at, now)}</time>
           </div>
           {inHistory ? (
             <p className="req-card-msg">{historyNote(r, tab)}</p>
           ) : (
-            <>
-              <div className="req-card-tags"><span>{REQUEST_TYPE_LABELS[r.requestType]}</span></div>
-              {r.message && <p className="req-card-msg">&ldquo;{r.message}&rdquo;</p>}
-              <div className="req-card-actions">
-                {tab === 'incoming' ? (
-                  <>
-                    <button className="btn-primary btn-sm" onClick={() => handleRespond(r.id, 'accepted')} disabled={busy}>
-                      <Check size={15} /> Accept
-                    </button>
-                    <button className="btn-outline btn-sm" onClick={() => handleRespond(r.id, 'declined')} disabled={busy}>
-                      <X size={15} /> Decline
-                    </button>
-                  </>
-                ) : (
-                  <button className="btn-ghost danger" onClick={() => handleCancel(r.id)} disabled={busy}>
-                    <Ban size={15} /> Cancel request
-                  </button>
-                )}
-              </div>
-            </>
+            r.message && <p className="req-card-msg">&ldquo;{r.message}&rdquo;</p>
           )}
         </div>
+        {!inHistory && (
+          <div className="req-card-actions">
+            {tab === 'incoming' ? (
+              <>
+                <button className="btn-outline btn-quiet" onClick={() => handleRespond(r.id, 'declined')} disabled={busy}>Decline</button>
+                <button className="btn-outline" onClick={() => handleRespond(r.id, 'accepted')} disabled={busy}>Accept</button>
+              </>
+            ) : (
+              <button className="btn-outline btn-quiet" onClick={() => handleCancel(r.id)} disabled={busy}>Cancel request</button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
 
   return (
-    <>
+    <div className="portal-narrow">
       <div className="portal-page-head">
         <h1>Requests</h1>
         <p>
@@ -155,7 +151,7 @@ function Requests() {
           <Inbox className="empty-state-icon" aria-hidden="true" />
           <span>{tab === 'incoming' ? 'No requests waiting on you.' : 'No requests waiting on a reply.'}</span>
           {tab === 'outgoing' && (
-            <div className="empty-state-actions"><Link href="/portal/discover" className="btn-outline btn-sm">Browse Discover</Link></div>
+            <div className="empty-state-actions"><Link href="/portal/discover" className="btn-outline">Browse Discover</Link></div>
           )}
         </div>
       ) : (
@@ -179,6 +175,6 @@ function Requests() {
           )}
         </section>
       )}
-    </>
+    </div>
   );
 }
