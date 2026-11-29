@@ -91,6 +91,7 @@ type ApiRequest = {
   message: string;
   status: ConnectionRequest['status'];
   createdAt: string;
+  updatedAt: string;
 };
 
 type ApiConnection = {
@@ -239,6 +240,7 @@ function toRequest(r: ApiRequest): ConnectionRequest {
     status: r.status,
     createdAt: timeAgo(r.createdAt),
     createdAtIso: r.createdAt,
+    updatedAtIso: r.updatedAt,
   };
 }
 
@@ -598,7 +600,9 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
         const mapped = toConnection(connection);
         setState(prev => ({
           ...prev,
-          requests: prev.requests.map(r => (r.id === requestId ? { ...r, status: 'accepted' } : r)),
+          requests: prev.requests.map(r =>
+            r.id === requestId ? { ...r, status: 'accepted', updatedAtIso: new Date().toISOString() } : r
+          ),
           connections: [...prev.connections, mapped],
         }));
       } else {
@@ -1043,7 +1047,9 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
             c.memberIds.includes(memberId) && c.status !== 'cancelled' ? { ...c, status: 'cancelled' } : c
           ),
           requests: prev.requests.map(r =>
-            r.status === 'pending' && (r.fromId === memberId || r.toId === memberId) ? { ...r, status: 'cancelled' } : r
+            r.status === 'pending' && (r.fromId === memberId || r.toId === memberId)
+              ? { ...r, status: 'cancelled', updatedAtIso: new Date().toISOString() }
+              : r
           ),
         };
       });

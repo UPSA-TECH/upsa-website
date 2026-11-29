@@ -1,3 +1,4 @@
+import io
 import tempfile
 from datetime import timedelta
 from unittest import mock
@@ -14,6 +15,7 @@ from rest_framework.test import APITestCase
 from rest_framework.throttling import SimpleRateThrottle
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 
 from .models import Block, Certification, Connection, ConnectionRequest, Education, Message, Profile, Resume, WorkExperience
 from users.models import ClerkIdentity
@@ -970,6 +972,67 @@ class SafetyTests(APITestCase):
         self.client.post(reverse("request-cancel", args=[first.data["id"]]))
         self.assertEqual(self.request_from(self.me, self.them).status_code, 201)
 
+    # --- expiry of unanswered requests ------------------------------------
+
+    def age(self, req_id, days):
+        ConnectionRequest.objects.filter(pk=req_id).update(created_at=timezone.now() - timedelta(days=days))
+
+    def test_unanswered_request_expires_after_30_days(self):
+        old = self.request_from(self.me, self.them).data["id"]
+        self.age(old, 31)
+
+        self.as_(self.them)
+        incoming = self.client.get(reverse("requests")).data
+        self.assertEqual([(r["id"], r["status"]) for r in incoming], [(old, "expired")])
+        self.as_(self.me)
+        outgoing = self.client.get(reverse("requests") + "?direction=outgoing").data
+        self.assertEqual(outgoing[0]["status"], "expired")
+
+    def test_request_younger_than_30_days_stays_pending(self):
+        recent = self.request_from(self.me, self.them).data["id"]
+        self.age(recent, 29)
+        self.as_(self.them)
+        self.assertEqual(self.client.get(reverse("requests")).data[0]["status"], "pending")
+
+    def test_sender_can_ask_again_after_expiry_with_no_cooldown(self):
+        old = self.request_from(self.me, self.them).data["id"]
+        self.age(old, 31)
+        # Straight away - no read in between, so the send itself must expire it.
+        again = self.request_from(self.me, self.them)
+        self.assertEqual(again.status_code, 201)
+        self.assertEqual(ConnectionRequest.objects.get(pk=old).status, "expired")
+        self.assertEqual(ConnectionRequest.objects.filter(status="pending").count(), 1)
+
+    def test_an_expired_request_can_no_longer_be_answered_or_cancelled(self):
+        old = self.request_from(self.me, self.them).data["id"]
+        self.age(old, 31)
+        self.as_(self.them)
+        self.assertEqual(self.client.post(reverse("request-accept", args=[old])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("request-decline", args=[old])).status_code, 404)
+        self.as_(self.me)
+        self.assertEqual(self.client.post(reverse("request-cancel", args=[old])).status_code, 404)
+        self.assertFalse(Connection.objects.exists())
+        self.assertEqual(ConnectionRequest.objects.get(pk=old).status, "expired")
+
+    def test_expiry_moves_the_sync_version(self):
+        old = self.request_from(self.me, self.them).data["id"]
+        self.as_(self.them)
+        before = self.client.get(reverse("sync")).data["version"]
+        self.age(old, 31)
+        after = self.client.get(reverse("sync")).data["version"]
+        self.assertNotEqual(before, after)
+        self.assertEqual(ConnectionRequest.objects.get(pk=old).status, "expired")
+
+    def test_expiry_leaves_answered_requests_alone(self):
+        declined = ConnectionRequest.objects.create(
+            from_user=self.me, to_user=self.them, request_type="connect", status="declined"
+        )
+        self.age(declined.id, 40)
+        self.as_(self.me)
+        self.client.get(reverse("sync"))
+        declined.refresh_from_db()
+        self.assertEqual(declined.status, "declined")
+
     # --- one live connection per pair -------------------------------------
 
     def test_cannot_request_someone_you_are_already_connected_with(self):
@@ -1497,10 +1560,18 @@ class ScalingTests(APITestCase):
 
     # --- the cheap "has anything changed?" check -----------------------------
 
-    def test_sync_is_two_queries_however_much_data_there_is(self):
+    def test_sync_is_three_queries_however_much_data_there_is(self):
         connection = self.connect()
         Message.objects.bulk_create([Message(connection=connection, sender=self.me, text=f"m{i}") for i in range(50)])
-        with self.assertNumQueries(2):
+        # Stale and fresh pending requests too: expiring them is one UPDATE however many there are.
+        stale = timezone.now() - timedelta(days=40)
+        for i in range(10):
+            other = User.objects.create(username=f"clerk:sync{i}")
+            req = ConnectionRequest.objects.create(from_user=other, to_user=self.me, request_type="connect")
+            if i % 2:
+                ConnectionRequest.objects.filter(pk=req.pk).update(created_at=stale)
+        # Expire stale requests, then the latest request and connection timestamps.
+        with self.assertNumQueries(3):
             res = self.client.get(reverse("sync"))
         self.assertEqual(res.status_code, 200)
 
@@ -1665,3 +1736,78 @@ class StorageSelectionTests(SimpleTestCase):
     def test_falls_back_to_local_disk_when_r2_is_not_configured(self):
         self.assertIsInstance(avatar_storage(), FileSystemStorage)
         self.assertIsInstance(resume_storage(), FileSystemStorage)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp(), DEBUG=True)
+class SeedDemoTests(APITestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.me = User.objects.create(username="clerk:user_me")
+        ClerkIdentity.objects.create(clerk_id="user_me", user=self.me)
+        Profile.objects.create(user=self.me, name="Me Myself")
+
+    def seed(self, *args):
+        from django.core.management import call_command
+
+        with self.captureOnCommitCallbacks(execute=True):
+            call_command("seed_demo", *args, stdout=io.StringIO())
+
+    def test_refuses_without_debug(self):
+        from django.core.management import CommandError, call_command
+
+        with override_settings(DEBUG=False), self.assertRaisesMessage(CommandError, "DEBUG is off"):
+            call_command("seed_demo", stdout=io.StringIO())
+
+    def test_refuses_a_non_sqlite_database_url(self):
+        from django.core.management import CommandError, call_command
+
+        with mock.patch.dict("os.environ", {"DATABASE_URL": "postgres://u:p@db.example.com/prod"}):
+            with self.assertRaisesMessage(CommandError, "DATABASE_URL"):
+                call_command("seed_demo", stdout=io.StringIO())
+
+    def test_refuses_when_uploads_go_to_r2(self):
+        from django.core.management import CommandError, call_command
+
+        with override_settings(R2_ENABLED=True), self.assertRaisesMessage(CommandError, "R2"):
+            call_command("seed_demo", stdout=io.StringIO())
+        self.assertFalse(Profile.objects.filter(user__username__startswith="seed:").exists())
+
+    def test_seeds_members_photos_and_activity_linked_to_me(self):
+        self.seed()
+        seeded = Profile.objects.filter(user__username__startswith="seed:")
+        self.assertEqual(seeded.count(), 25)
+        with_photo = seeded.exclude(avatar="").exclude(avatar=None)
+        self.assertEqual(with_photo.count(), 20)
+        # Photos went through the real upload path: resized WebP on local disk.
+        self.assertTrue(all(p.avatar.name.endswith(".webp") and p.onboarding_complete for p in with_photo))
+        self.assertFalse(seeded.filter(avatar="").filter(onboarding_complete=True).exists())
+
+        mine = Connection.objects.filter(Q(member_a=self.me) | Q(member_b=self.me))
+        self.assertEqual(mine.filter(status="active").count(), 5)
+        self.assertEqual(mine.filter(status="cancelled").count(), 1)
+        self.assertEqual(ConnectionRequest.objects.filter(to_user=self.me, status="pending").count(), 3)
+        self.assertEqual(ConnectionRequest.objects.filter(from_user=self.me, status="pending").count(), 2)
+        self.assertEqual(Message.objects.filter(connection__in=mine).count(), 18)
+
+        self.client.force_authenticate(user=self.me)
+        res = self.client.get(reverse("connections"))
+        unread = [c for c in res.data if c["lastMessage"] and c["lastReadAt"] and c["lastMessage"]["createdAt"] > c["lastReadAt"]]
+        self.assertEqual(len(unread), 2)
+        self.assertGreater(self.client.get(reverse("professionals")).data["count"], 10)
+
+    def test_rerunning_replaces_the_seed_and_clear_removes_it(self):
+        self.seed()
+        self.seed()
+        self.assertEqual(Profile.objects.filter(user__username__startswith="seed:").count(), 25)
+        self.seed("--clear")
+        self.assertFalse(get_user_model().objects.filter(username__startswith="seed:").exists())
+        self.assertTrue(get_user_model().objects.filter(pk=self.me.pk).exists())
+
+    def test_links_to_the_finished_account_over_a_newer_test_sign_in(self):
+        Profile.objects.filter(user=self.me).update(onboarding_complete=True)
+        newer = get_user_model().objects.create(username="clerk:user_e2e")
+        ClerkIdentity.objects.create(clerk_id="user_e2e", user=newer)
+        Profile.objects.create(user=newer, name="E2E Tester")
+        self.seed()
+        self.assertEqual(ConnectionRequest.objects.filter(to_user=self.me, status="pending").count(), 3)
+        self.assertFalse(ConnectionRequest.objects.filter(Q(to_user=newer) | Q(from_user=newer)).exists())

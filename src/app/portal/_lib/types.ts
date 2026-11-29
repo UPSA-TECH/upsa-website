@@ -62,7 +62,8 @@ export type Member = {
   certifications: Certification[];
 };
 
-export type RequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled';
+// 'expired': pending for 30 days with no answer (set by the backend).
+export type RequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
 
 export type RequestType = 'connect' | 'referral';
 
@@ -80,6 +81,8 @@ export type ConnectionRequest = {
   status: RequestStatus;
   createdAt: string;
   createdAtIso: string;
+  // When the status last changed; for a finished request, when it ended.
+  updatedAtIso: string;
 };
 
 export type ConnectionStatus = 'active' | 'cancelled';

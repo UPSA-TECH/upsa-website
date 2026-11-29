@@ -106,6 +106,24 @@ def _blocked_ids(user):
 # permanent (blocking is the permanent option).
 REQUEST_COOLDOWN = timedelta(days=30)
 
+# A request nobody answers this long stops being "pending". Expiry isn't a
+# "no", so it never starts the cooldown above and the sender can ask again.
+REQUEST_EXPIRY = timedelta(days=30)
+
+
+def expire_stale_requests(user):
+    """Marks this user's long-unanswered requests (either direction) expired.
+
+    Done lazily, whenever the user's requests are read or acted on, instead
+    of on a schedule - there's no job runner, and a request only matters
+    when someone looks at it. Setting updated_at explicitly (update() skips
+    auto_now) moves the sync version, so open tabs pick the change up.
+    """
+    now = timezone.now()
+    return ConnectionRequest.objects.filter(
+        Q(from_user=user) | Q(to_user=user), status="pending", created_at__lt=now - REQUEST_EXPIRY
+    ).update(status="expired", updated_at=now)
+
 
 # --- Member / profile ---------------------------------------------------
 
@@ -424,6 +442,7 @@ class ConnectionRequestListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         user = self.request.user
+        expire_stale_requests(user)
         if self.request.query_params.get("direction") == "outgoing":
             return ConnectionRequest.objects.filter(from_user=user)
         return ConnectionRequest.objects.filter(to_user=user)
@@ -461,6 +480,8 @@ class ConnectionRequestListCreateView(generics.ListCreateAPIView):
                 .order_by("pk")
             )
 
+            # So a request that has quietly run out doesn't still count as open.
+            expire_stale_requests(user)
             open_between = ConnectionRequest.objects.filter(status="pending").filter(
                 Q(from_user=user, to_user_id=to_user_id) | Q(from_user_id=to_user_id, to_user=user)
             )
@@ -495,6 +516,7 @@ def accept_request(request, pk):
     # commits, and the second would crash on the Connection's one-to-one
     # constraint instead of cleanly 404ing.
     _ensure_can_interact(request.user)
+    expire_stale_requests(request.user)
     with transaction.atomic():
         req = get_object_or_404(
             ConnectionRequest.objects.select_for_update(), pk=pk, to_user=request.user, status="pending"
@@ -521,6 +543,7 @@ def accept_request(request, pk):
 
 @api_view(["POST"])
 def decline_request(request, pk):
+    expire_stale_requests(request.user)
     req = get_object_or_404(ConnectionRequest, pk=pk, to_user=request.user, status="pending")
     req.status = "declined"
     req.save(update_fields=["status", "updated_at"])
@@ -529,6 +552,7 @@ def decline_request(request, pk):
 
 @api_view(["POST"])
 def cancel_request(request, pk):
+    expire_stale_requests(request.user)
     req = get_object_or_404(ConnectionRequest, pk=pk, from_user=request.user, status="pending")
     req.status = "cancelled"
     req.save(update_fields=["status", "updated_at"])
@@ -573,10 +597,13 @@ def sync(request):
     connections changes (a connection's timestamp also moves on every new
     message). The portal asks this every 30 seconds and only downloads real
     data when the version differs, so thousands of idle tabs cost almost
-    nothing: two indexed queries and a few bytes.
+    nothing: a few indexed queries and a few bytes.
     """
     user = request.user
-    requests_at = ConnectionRequest.objects.filter(Q(from_user=user) | Q(to_user=user)).aggregate(latest=Max("updated_at"))["latest"]
+    # Run here too, so a request expiring changes the version and open tabs
+    # refresh without the member doing anything.
+    expire_stale_requests(user)
+    requests_at =ConnectionRequest.objects.filter(Q(from_user=user) | Q(to_user=user)).aggregate(latest=Max("updated_at"))["latest"]
     connections_at = Connection.objects.filter(Q(member_a=user) | Q(member_b=user)).aggregate(latest=Max("updated_at"))["latest"]
     latest = max((t for t in (requests_at, connections_at) if t), default=None)
     return Response({"version": latest.isoformat() if latest else "0"})

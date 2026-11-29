@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useClerk } from '@clerk/nextjs';
-import { LayoutDashboard, Compass, Inbox, Users, UserCircle, Settings, LogOut, Menu, X, Bell, UserX } from 'lucide-react';
+import { LayoutDashboard, Compass, Inbox, Users, UserCircle, Settings, LogOut, Menu, X, UserX } from 'lucide-react';
 import { usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
 import Avatar from './Avatar';
 import RoleTag from './RoleTag';
 import BrandMark from './BrandMark';
 import BugReportWidget from './BugReportWidget';
+import NotificationsBell from './NotificationsBell';
 import { useToast } from './Toast';
 
 // Messages isn't here - it already has its own always-visible entry point
@@ -133,11 +134,7 @@ export default function PortalShell({ children }: { children: React.ReactNode })
             {open ? <X size={18} /> : <Menu size={18} />}
             Menu
           </button>
-          {incomingCount > 0 && (
-            <Link href="/portal/requests" className="portal-topbar-badge">
-              <Bell size={15} strokeWidth={2} /> {incomingCount} new request{incomingCount === 1 ? '' : 's'}
-            </Link>
-          )}
+          <NotificationsBell />
         </div>
         <div className="portal-content">
           {currentUser.visible || needsOnboarding ? children : currentUser.suspended ? (

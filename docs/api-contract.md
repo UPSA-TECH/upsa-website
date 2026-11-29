@@ -106,19 +106,20 @@ Lists every member who has **finished onboarding** (students and professionals a
 ## Connection requests
 
 ```text
-id, fromId, toId, requestType, message, status, createdAt
+id, fromId, toId, requestType, message, status, createdAt, updatedAt
 requestType   connect | referral
-status        pending | accepted | declined | cancelled
+status        pending | accepted | declined | cancelled | expired
+updatedAt     when the status last changed (for a finished request, when it ended)
 ```
 
 `connect` is a general "let's talk" request, available for any verified professional. `referral` is only offered when the recipient's `referralsAvailable` is true - it's a bigger, more specific ask (being referred for a job), not a general-purpose category like the old `networking`/`mentorship` split.
 
-Requests never expire. They stay pending until accepted, declined or cancelled.
+A request that stays pending for 30 days with no answer becomes `expired`. This happens lazily whenever either member's requests are listed, synced or acted on, so `/api/sync/` changes version when it happens. Expiry isn't a decline: it starts no cooldown, and the sender can send a new request straight away. An expired request can't be accepted, declined or cancelled (404).
 
 | Method and path | Who | Notes |
 | --- | --- | --- |
 | `GET /api/requests/?direction=incoming` or `outgoing` | you | Default `incoming`. Not paginated. |
-| `POST /api/requests/` | you | Body `{toId, requestType, message}`. `fromId` comes from the token. 400 if you send it to yourself; if the member isn't discoverable or either of you has blocked the other (same message for both, so a block isn't revealed); if a pending request already exists between you in either direction; if you're already connected; or within 30 days of that member declining your last request. Emails the recipient. |
+| `POST /api/requests/` | you | Body `{toId, requestType, message}`. `fromId` comes from the token. 400 if you send it to yourself; if the member isn't discoverable or either of you has blocked the other (same message for both, so a block isn't revealed); if a pending request already exists between you in either direction; if you're already connected; or within 30 days of that member declining your last request (an expired request doesn't count). Emails the recipient. |
 | `POST /api/requests/{id}/accept/` | recipient only, while pending | Returns 201 and the new **connection**. 400 if either of you has blocked the other, or you're already connected (the database allows only one live connection per pair). Emails the requester. |
 | `POST /api/requests/{id}/decline/` | recipient only, while pending | Returns the request. No reason is taken, and only the requester ever learns of it. |
 | `POST /api/requests/{id}/cancel/` | requester only, while pending | Returns the request. |

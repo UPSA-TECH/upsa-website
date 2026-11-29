@@ -7,6 +7,6 @@ const LABELS: Record<string, string> = {
   active: 'Active',
 };
 
-export default function StatusPill({ status }: { status: string }) {
-  return <span className={`status-pill status-${status}`}>{LABELS[status] ?? status}</span>;
+export default function StatusPill({ status, label }: { status: string; label?: string }) {
+  return <span className={`status-pill status-${status}`}>{label ?? LABELS[status] ?? status}</span>;
 }

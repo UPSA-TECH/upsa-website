@@ -183,10 +183,12 @@ class ConnectionRequestSerializer(serializers.ModelSerializer):
     toId = serializers.IntegerField(source="to_user_id")
     requestType = serializers.ChoiceField(source="request_type", choices=REQUEST_TYPE_CHOICES)
     createdAt = serializers.DateTimeField(source="created_at", read_only=True)
+    # When the status last changed - for an answered or expired request, when it ended.
+    updatedAt = serializers.DateTimeField(source="updated_at", read_only=True)
 
     class Meta:
         model = ConnectionRequest
-        fields = ["id", "fromId", "toId", "requestType", "message", "status", "createdAt"]
+        fields = ["id", "fromId", "toId", "requestType", "message", "status", "createdAt", "updatedAt"]
         read_only_fields = ["id", "status"]
         extra_kwargs = {"message": {"max_length": MAX_REQUEST_MESSAGE_LENGTH}}
 

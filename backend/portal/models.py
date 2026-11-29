@@ -16,6 +16,8 @@ REQUEST_STATUS_CHOICES = [
     ("accepted", "Accepted"),
     ("declined", "Declined"),
     ("cancelled", "Cancelled"),
+    # Pending for REQUEST_EXPIRY with no answer (portal.views.expire_stale_requests).
+    ("expired", "Expired"),
 ]
 
 CONNECTION_STATUS_CHOICES = [
