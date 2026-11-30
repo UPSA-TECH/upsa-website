@@ -36,7 +36,8 @@ export default function EducationModal({ existing, onClose }: { existing: Educat
       degree: degree.trim(),
       fieldOfStudy: fieldOfStudy.trim(),
       startYear: startYear ? Number(startYear) : undefined,
-      endYear: currentlyStudying ? undefined : endYear ? Number(endYear) : undefined,
+      // While studying, this is the expected graduation year.
+      endYear: endYear ? Number(endYear) : undefined,
       currentlyStudying,
     };
     try {
@@ -79,8 +80,8 @@ export default function EducationModal({ existing, onClose }: { existing: Educat
               <input id="edu-start" type="number" value={startYear} onChange={e => setStartYear(e.target.value)} placeholder="2020" />
             </div>
             <div className="field">
-              <label htmlFor="edu-end">End year <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="edu-end" type="number" value={endYear} onChange={e => setEndYear(e.target.value)} disabled={currentlyStudying} placeholder="2024" />
+              <label htmlFor="edu-end">End year <span className="hint" style={{ fontWeight: 400 }}>(or expected, optional)</span></label>
+              <input id="edu-end" type="number" value={endYear} onChange={e => setEndYear(e.target.value)} placeholder="2024" />
             </div>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, cursor: 'pointer' }}>

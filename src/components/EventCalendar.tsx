@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import EventListItem, { MONTHS, eventColor, parseDay } from './EventListItem';
 
 export interface CalEvent {
   slug: string;
@@ -19,27 +20,8 @@ export interface CalEvent {
   allDay?: boolean;
 }
 
-const MONTHS = [
-  'January','February','March','April','May','June',
-  'July','August','September','October','November','December',
-];
 const DAYS_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MAX_VISIBLE_EVENTS = 3;
-
-const EVENT_PALETTE = [
-  '#2a7d4f',  // green
-  '#b87d0e',  // yellow
-  '#c95f1a',  // orange
-  '#b84c8a',  // pink
-  '#6b7268',  // gray
-  '#1a6dbf',  // light blue
-  '#7244b8',  // light purple
-];
-
-function eventColor(slug: string): string {
-  const n = slug.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  return EVENT_PALETTE[n % EVENT_PALETTE.length];
-}
 
 // ── Add-to-Calendar helpers ───────────────────────────────────
 
@@ -114,12 +96,6 @@ function downloadICS(ev: CalEvent) {
 }
 
 // ── Calendar helpers ──────────────────────────────────────────
-
-function parseDay(iso: string): { y: number; m: number; d: number } | null {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return null;
-  return { y: +m[1], m: +m[2] - 1, d: +m[3] };
-}
 
 function fmtDate(iso: string): string {
   const p = parseDay(iso);
@@ -250,31 +226,9 @@ export default function EventCalendar({ events }: { events: CalEvent[] }) {
       {/* ── Mobile list ── */}
       <div className="cal-list">
         {monthEvents.length > 0 ? (
-          monthEvents.map(ev => {
-            const p     = parseDay(ev.date);
-            const color = eventColor(ev.slug);
-            const isPast = ev.status === 'past';
-            return (
-              <button
-                key={ev.slug}
-                className={`cal-list-item${isPast ? ' cal-list-item--past' : ''}`}
-                onClick={() => setSelected(ev)}
-                type="button"
-              >
-                <div className="cli-date-col">
-                  <span className="cli-day">{p?.d}</span>
-                  <span className="cli-mon">{MONTHS[p?.m ?? 0]?.slice(0, 3)}</span>
-                </div>
-                <div className="cli-dot" style={{ background: isPast ? undefined : color }} />
-                <div className="cli-body">
-                  {ev.category && <span className="cli-cat" style={{ color: isPast ? undefined : color }}>{ev.category}</span>}
-                  <span className="cli-title">{ev.title}</span>
-                  {ev.location && <span className="cli-loc">{ev.location}</span>}
-                </div>
-                <span className="cli-arrow">→</span>
-              </button>
-            );
-          })
+          monthEvents.map(ev => (
+            <EventListItem key={ev.slug} event={ev} onClick={() => setSelected(ev)} />
+          ))
         ) : (
           <div className="cal-empty">
             <p>No events in {MONTHS[month]} {year}.</p>

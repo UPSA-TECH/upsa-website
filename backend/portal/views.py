@@ -452,11 +452,14 @@ class ProfessionalListView(generics.ListAPIView):
                 Q(name__icontains=search)
                 | Q(headline__icontains=search)
                 | Q(role__icontains=search)
-                | Q(company__icontains=search)
+                # A student's past company doesn't count; it lives on their experience.
+                | Q(company__icontains=search, is_professional=True)
+                | Q(university__icontains=search)
+                | Q(major__icontains=search)
                 | Q(skills__icontains=search)
             )
         if company := params.get("company"):
-            qs = qs.filter(company__icontains=company)
+            qs = qs.filter(company__icontains=company, is_professional=True)
         if industry := params.get("industry"):
             qs = qs.filter(industry__icontains=industry)
         if university := params.get("university"):
@@ -483,7 +486,7 @@ class ProfessionalListView(generics.ListAPIView):
 
 # --- Home -------------------------------------------------------------------
 
-SUGGESTION_COUNT = 3
+SUGGESTION_COUNT = 8
 # Only the best-ranked friends-of-friends are looked up, so someone with a
 # huge network doesn't turn this into a huge query.
 SUGGESTION_POOL = 60
@@ -495,8 +498,8 @@ def home(request):
     are open to mentoring and to referrals, and a few people you may know.
 
     Suggestions come from the connections table alone: people connected to
-    my connections, most mutual connections first, then members from my
-    university, then from my city."""
+    my connections, most mutual connections first. No one else is suggested,
+    so a new member with no connections gets none."""
     user = request.user
     expire_stale_requests(user)
     connected = _connected_ids(user)
@@ -527,15 +530,6 @@ def home(request):
     ranked = sorted(mutual, key=lambda member_id: (-mutual[member_id], member_id))[:SUGGESTION_POOL]
     by_id = {p.user_id: p for p in candidates.filter(user_id__in=ranked)}
     picked = [(by_id[member_id], "mutual") for member_id in ranked if member_id in by_id][:SUGGESTION_COUNT]
-
-    me = Profile.objects.filter(user=user).only("university", "location").first()
-    fallbacks = (("university", "university", me.university), ("city", "location", me.location)) if me else ()
-    for reason, field, value in fallbacks:
-        need = SUGGESTION_COUNT - len(picked)
-        if need <= 0 or not value.strip():
-            continue
-        more = candidates.exclude(user_id__in=[p.user_id for p, _ in picked]).filter(**{f"{field}__iexact": value.strip()})
-        picked += [(p, reason) for p in more.order_by("name")[:need]]
 
     context = {"request": request, "mutual_counts": mutual}
     suggestions = []

@@ -54,7 +54,9 @@ skills              array of strings
 referralsAvailable  boolean, default false. The one visibility opt-in left - a verified
                     professional is discoverable by default (see Discover below); this only
                     controls whether "referral" is offered as a request reason and shown as
-                    a note on their profile.
+                    a note on their profile. Only working members (isProfessional) can turn it
+                    on: a student's `referralsAvailable: true` is refused with 400, and becoming
+                    a student turns it off.
 mentoringAvailable  boolean, default false. Any member, student or professional, can turn it on.
                     Shown as a Mentoring pill, filterable in Discover, and required before
                     anyone can send them a `mentorship` request.
@@ -66,6 +68,9 @@ isProfessional      boolean, default false. Self-serve - a member sets this them
                     the same request). No admin review step: there's no reliable way to verify
                     anyone's claimed employer anyway (same gap LinkedIn has). See "Reporting a
                     profile" below for the reactive alternative.
+currentlyStudying   boolean, default false. With isProfessional it gives the member's status:
+                    student (not professional, studying), working (professional, not studying)
+                    or working and studying (both true).
 hidden              boolean, the member's own deactivate/reactivate switch. Hides the profile from Discover and other members, and blocks sending requests, accepting, messaging and sharing resumes (403) until turned back off
 deactivated         boolean, READ-ONLY. Admin suspension: same effect as hidden, but the member can't lift it
 avatarUrl, hasAvatar   read only; the photo (see below)
@@ -75,8 +80,37 @@ emailNotifications  boolean, default true. Only the owner ever sees this field.
 | Method and path | Notes |
 | --- | --- |
 | `GET /api/members/me/` | Your profile. |
-| `PATCH /api/members/me/` | Partial update of any field above except `id`, `avatarUrl`, `hasAvatar`. Setting `isProfessional: true` without `company`/`role` filled in returns 400. |
+| `PATCH /api/members/me/` | Partial update of any field above except `id`, `avatarUrl`, `hasAvatar`. Setting `isProfessional: true` without `company`/`role` filled in returns 400. See "Status" below for what a status change needs. |
 | `GET /api/members/{id}/` | Someone else's profile. 404 if they are hidden, suspended (deactivated) or their user is disabled. Never includes email or resume, and omits `emailNotifications`. |
+
+### Status
+
+A PATCH that sends `isProfessional` or `currentlyStudying` is checked against the status it results in. Missing fields return 400 keyed by field (for example `{"role": "Add your job title."}`):
+
+| Status | Required |
+| --- | --- |
+| Student | `university`, `major`, `location` |
+| Working | `company`, `role`, `location` (`university` is kept as alma mater if set) |
+| Working and studying | `company`, `role`, `university`, `major`, `location` |
+
+Saving as a student clears `company` and `role` and turns `referralsAvailable` off. A PATCH that doesn't touch either flag, such as the Settings switches, is never checked this way.
+
+Status and company changes also keep Work experience and Education in step, in the same transaction. They only happen when the status, company or university actually changes in that PATCH (or on the first save of a brand-new profile). Nothing is ever deleted, and every step is safe to repeat: switching back and forth reopens the entry it just ended instead of adding another. Companies and schools are matched case-insensitively. A current job has no `endDate` or is `currentlyWorking`; a current education entry is `currentlyStudying` or has an `endYear` after this year.
+
+| Change | Work experience | Education |
+| --- | --- | --- |
+| First save as working | Current entry at the company, starting this month | |
+| First save as a student | | Current entry for the university and major, `endYear` = `graduationYear` |
+| First save as working and studying | Current entry at the company | Current entry for the university and major |
+| Working, or working and studying, to student | The current entry at the old company ends today. If there's none (and none already ended this month) one is added, ending today, starting at the optional `jobStartedOn` (`YYYY-MM-DD`, not in the future) | |
+| Student to working (graduated) | Current entry at the company: kept, reopened if it ended this month, or added starting this month | The current entry at their university ends this year |
+| Student to working and studying | Same as above | |
+| Working and studying to working (finished study) | | The current entry at their university ends this year |
+| Working to working and studying (started study) | | A current entry for the university and major: kept, reopened if it finished this year, or added |
+| A working member saves a different company | The entry at the old company ends today; a current one at the new company starts this month | |
+| A member who is studying (student, or working and studying) saves a different university | | The current entry at the old university ends this year; a current one at the new university is kept, reopened if it finished this year, or added |
+
+`graduationYear` (write-only integer) must be from last year to six years ahead, or 400. It's required (400 `{"graduationYear": ...}`) whenever the saved status is student and the status or university changes in that PATCH; saves that touch neither, such as the Settings switches, don't need it. A student who sends it also updates the end year of their current education entry.
 
 ### Reporting a profile
 
@@ -104,8 +138,8 @@ Lists every member who has **finished onboarding** (students and professionals a
 | Query parameter | Effect |
 | --- | --- |
 | `page` | Page number, default 1 |
-| `search` | Case-insensitive match on name, headline, role, company or skills |
-| `company`, `industry`, `university` | Case-insensitive partial match |
+| `search` | Case-insensitive match on name, headline, role, company, university, major or skills |
+| `company`, `industry`, `university` | Case-insensitive partial match. `company`, and the company part of `search`, only match working members, so a student's past job doesn't count |
 | `city` | Case-insensitive partial match on `location` |
 | `referralsAvailable=true` | Only people open to referral conversations |
 | `mentoringAvailable=true` | Only people open to mentoring |
@@ -119,13 +153,13 @@ Each profile in the results carries its `mutualCount`. It is worked out for the 
 ```text
 mentoringCount   members open to mentoring
 referralsCount   members open to referrals
-suggestions      up to 3 profiles, each with mutualCount and a `reason`
-reason           mutual | university | city
+suggestions      up to 8 profiles, each with mutualCount and a `reason`
+reason           always mutual
 ```
 
 Both counts cover the same members Discover would show you (finished onboarding, not hidden, suspended or blocked in either direction) and never include you.
 
-Suggestions are people you may know, computed from the connections table on each request and never stored. First, members connected to your connections, most mutual connections first. If that gives fewer than 3, members whose `university` matches yours, then members whose `location` matches yours (both case-insensitive, whole value). Never suggested: you, your connections, anyone blocked in either direction, anyone with a pending request with you in either direction, and anyone hidden, suspended or without a finished profile.
+Suggestions are people you may know, computed from the connections table on each request and never stored. Only members connected to at least one of your connections are suggested, most mutual connections first. With no such members the list is empty, and Home shows a few members from Discover instead. Never suggested: you, your connections, anyone blocked in either direction, anyone with a pending request with you in either direction, and anyone hidden, suspended or without a finished profile.
 
 ## Connection requests
 

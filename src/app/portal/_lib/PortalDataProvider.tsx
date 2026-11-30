@@ -74,6 +74,7 @@ type ApiProfile = {
   mentoringAvailable: boolean;
   mutualCount?: number;
   isProfessional: boolean;
+  currentlyStudying?: boolean;
   hidden: boolean;
   deactivated: boolean;
   emailNotifications?: boolean;
@@ -214,6 +215,7 @@ function toMember(p: ApiProfile): Member {
     mentoringAvailable: p.mentoringAvailable ?? false,
     mutualCount: p.mutualCount ?? 0,
     isProfessional: p.isProfessional,
+    currentlyStudying: p.currentlyStudying ?? !p.isProfessional,
     visible: !p.hidden && !p.deactivated,
     suspended: p.deactivated,
     emailNotifications: p.emailNotifications ?? true,
@@ -307,6 +309,7 @@ const EMPTY_MEMBER: Member = {
   mentoringAvailable: false,
   mutualCount: 0,
   isProfessional: false,
+  currentlyStudying: false,
   visible: false,
   suspended: false,
   emailNotifications: true,
@@ -379,6 +382,9 @@ type ProfileUpdate = Partial<{
   referralsAvailable: boolean;
   mentoringAvailable: boolean;
   isProfessional: boolean;
+  currentlyStudying: boolean;
+  graduationYear: number;
+  jobStartedOn: string;
   hidden: boolean;
   emailNotifications: boolean;
   acceptTerms: boolean;

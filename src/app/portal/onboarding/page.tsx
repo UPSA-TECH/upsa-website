@@ -9,6 +9,11 @@ import { ApiError } from '../_lib/api';
 import Avatar from '../_components/Avatar';
 import BrandMark from '../_components/BrandMark';
 import { useToast } from '../_components/Toast';
+import StatusFields, {
+  initialStatusValues,
+  statusPayload,
+  validateStatus,
+} from '../_components/StatusFields';
 
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -18,8 +23,7 @@ export default function OnboardingPage() {
   const toast = useToast();
   const [step, setStep] = useState(() => {
     if (!currentUser.hasAvatar || !currentUser.name) return 1;
-    const hasType = Boolean((currentUser.university && currentUser.major) || (currentUser.company && currentUser.role));
-    return hasType ? 3 : 2;
+    return validateStatus(initialStatusValues(currentUser)) ? 2 : 3;
   });
   const [uploading, setUploading] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -28,21 +32,14 @@ export default function OnboardingPage() {
 
   const { user } = useUser();
   const [name, setName] = useState(currentUser.name === PLACEHOLDER_NAME ? (user?.fullName ?? '') : currentUser.name);
-  const [isStudent, setIsStudent] = useState(Boolean(currentUser.university || currentUser.major));
-  const [isProfessional, setIsProfessional] = useState(Boolean(currentUser.isProfessional || currentUser.company || currentUser.role));
-  const [university, setUniversity] = useState(currentUser.university);
-  const [major, setMajor] = useState(currentUser.major ?? '');
-  const [company, setCompany] = useState(currentUser.company ?? '');
-  const [role, setRole] = useState(currentUser.role ?? '');
-  const [industry, setIndustry] = useState(currentUser.industry ?? '');
+  const [statusValues, setStatusValues] = useState(() => initialStatusValues(currentUser));
   const [location, setLocation] = useState(currentUser.location ?? '');
   const [bio, setBio] = useState(currentUser.bio);
   const [skillsText, setSkillsText] = useState(currentUser.skills.join(', '));
   const [agreedToTerms, setAgreedToTerms] = useState(currentUser.termsAccepted);
 
-  const studentReady = !isStudent || (university.trim() && major.trim());
-  const professionalReady = !isProfessional || (company.trim() && role.trim());
-  const typeReady = (isStudent || isProfessional) && studentReady && professionalReady;
+  const statusProblem = validateStatus(statusValues);
+  const typeReady = statusProblem === null;
   const skills = skillsText.split(',').map(s => s.trim()).filter(Boolean);
   const canFinish = name.trim() && typeReady && bio.trim() && location.trim() && agreedToTerms;
 
@@ -86,12 +83,7 @@ export default function OnboardingPage() {
     try {
       await updateProfile({
         name,
-        university: isStudent ? university : '',
-        major: isStudent ? major : '',
-        company: isProfessional ? company : '',
-        role: isProfessional ? role : '',
-        industry: isProfessional ? industry : '',
-        isProfessional,
+        ...statusPayload(statusValues, currentUser),
         bio,
         location,
         skills,
@@ -164,57 +156,17 @@ export default function OnboardingPage() {
 
           {step === 2 && (
             <>
-              <h1>I am a...</h1>
-              <p className="sub">Check what applies - you can be both. Fill in the details below so other members can find you right away.</p>
+              <h1>About you</h1>
+              <p className="sub">This decides what shows on your card, so members can find you right away.</p>
 
-              <div className="type-choice-field" style={{ marginBottom: 18 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={isStudent} onChange={e => setIsStudent(e.target.checked)} />
-                  I&apos;m a student
-                </label>
-                {isStudent && (
-                  <div className="field-row" style={{ marginLeft: 26 }}>
-                    <div className="field">
-                      <label htmlFor="university">University</label>
-                      <input id="university" value={university} onChange={e => setUniversity(e.target.value)} placeholder="e.g. UCF" />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="major">Major</label>
-                      <input id="major" value={major} onChange={e => setMajor(e.target.value)} placeholder="e.g. Computer Science" />
-                    </div>
-                  </div>
-                )}
-              </div>
+              <StatusFields
+                idPrefix="ob"
+                member={currentUser}
+                values={statusValues}
+                onChange={patch => setStatusValues(v => ({ ...v, ...patch }))}
+              />
 
-              <div className="type-choice-field" style={{ marginBottom: 18 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={isProfessional} onChange={e => setIsProfessional(e.target.checked)} />
-                  I&apos;m a professional
-                </label>
-                {isProfessional && (
-                  <>
-                    <div className="field-row" style={{ marginLeft: 26 }}>
-                      <div className="field">
-                        <label htmlFor="company">Company</label>
-                        <input id="company" value={company} onChange={e => setCompany(e.target.value)} placeholder="e.g. Microsoft" />
-                      </div>
-                      <div className="field">
-                        <label htmlFor="role">Job title</label>
-                        <input id="role" value={role} onChange={e => setRole(e.target.value)} placeholder="e.g. Software Engineer" />
-                      </div>
-                    </div>
-                    <div className="field" style={{ marginLeft: 26 }}>
-                      <label htmlFor="industry">Industry <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-                      <input id="industry" value={industry} onChange={e => setIndustry(e.target.value)} placeholder="e.g. Technology" />
-                    </div>
-                    <p className="hint" style={{ marginLeft: 26 }}>You&apos;ll be listed in Discover right away, no review wait.</p>
-                  </>
-                )}
-              </div>
-
-              {!(isStudent || isProfessional) && (
-                <p className="hint" style={{ marginBottom: 14 }}>Check at least one to continue.</p>
-              )}
+              {statusProblem && <p className="hint" style={{ marginBottom: 14 }}>{statusProblem}</p>}
 
               <div style={{ display: 'flex', gap: 10 }}>
                 <button className="btn-outline btn-quiet" onClick={() => setStep(1)}>Back</button>

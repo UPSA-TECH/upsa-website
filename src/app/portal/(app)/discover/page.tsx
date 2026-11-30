@@ -8,6 +8,7 @@ import { ApiError } from '../../_lib/api';
 import type { Member } from '../../_lib/types';
 import CardSkeleton from '../../_components/CardSkeleton';
 import MemberCard from '../../_components/MemberCard';
+import MemberSearch from '../../_components/MemberSearch';
 import { useToast } from '../../_components/Toast';
 
 const EMPTY_TEXT = { university: '', industry: '', city: '' };
@@ -26,7 +27,8 @@ function Discover() {
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
-  // The search term lives in the URL: the top bar's search box sets it.
+  // The search term lives in the URL: the search box (top bar, or the
+  // filter bar on phones) sets it.
   const search = params.get('search')?.trim() ?? '';
 
   // If an earlier visit already loaded the unfiltered list, show it
@@ -123,6 +125,7 @@ function Discover() {
       </div>
 
       <div className="p-card filter-bar">
+        <MemberSearch className="filter-search" />
         <label className="filter-toggle">
           <input type="checkbox" checked={mentoringOnly} onChange={e => setMentoringOnly(e.target.checked)} /> Open to mentoring
         </label>

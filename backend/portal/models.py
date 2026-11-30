@@ -61,6 +61,8 @@ class Profile(models.Model):
     # REPORTS_TO_FLAG reports instead flags a profile for an admin to look at
     # after the fact (see ProfileReport below).
     is_professional = models.BooleanField(default=False)
+    # Status comes from this plus is_professional: student, working, or both.
+    currently_studying = models.BooleanField(default=False)
     # Two separate switches because they answer to different people. hidden is
     # the member's own "deactivate my account" from Settings - they can turn it
     # back off any time. deactivated is the admin's suspension and is read-only
@@ -84,6 +86,13 @@ class Profile(models.Model):
 
     def __str__(self):
         return self.name or f"profile:{self.user_id}"
+
+    @property
+    def status(self):
+        if self.is_professional:
+            return "both" if self.currently_studying else "working"
+        # A brand-new profile has neither flag set yet.
+        return "student"
 
     def is_actually_complete(self):
         """Every field required to be listed in Discover: name, photo, bio,

@@ -164,9 +164,9 @@ export default function ConnectionsPage() {
                 footer={
                   <>
                     {cancelled ? (
-                      <span className="grow"><StatusPill status={c.status} /></span>
+                      <StatusPill status={c.status} />
                     ) : (
-                      <button className="btn-outline grow" onClick={() => openChat(c.id)}>Message</button>
+                      <button className="btn-outline" onClick={() => openChat(c.id)}>Message</button>
                     )}
                     <ConnectionMenu
                         member={other}

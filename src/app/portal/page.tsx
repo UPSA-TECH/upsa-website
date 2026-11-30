@@ -5,6 +5,13 @@ import AuthPanel, { type AuthMode } from './_components/AuthPanel';
 
 export const metadata = { title: 'Sign in' };
 
+const POINTS = [
+  'Find a mentor in your field',
+  'Ask for a referral',
+  'Share your resume privately',
+  'Discover fellow students and professionals',
+];
+
 // /portal is both the landing page and the sign-in/sign-up page.
 // /portal/sign-in and /portal/sign-up redirect here (see their page.tsx).
 export default async function PortalEntryPage({
@@ -21,19 +28,28 @@ export default async function PortalEntryPage({
   return (
     // A div, not <main>: the root layout already wraps every page in <main>.
     <div className="portal-guest signin">
-      <div className="p-card signin-card">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/logos/upsa-logo.png" alt="UPSA" className="signin-logo" />
-        <h1>UPSA Mentor Portal</h1>
-        <p className="signin-lede">Pakistani students and professionals finding mentors, referrals and connections.</p>
-        <AuthPanel key={initialMode} initialMode={initialMode} />
-      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/images/portal/us-map.svg" alt="" aria-hidden="true" className="signin-map" />
 
-      <p className="signin-fine">
-        <strong>Free, always.</strong> No subscription, donation, or payment is ever required. A referral is never
-        guaranteed, providing one is entirely at that member&apos;s discretion.
-      </p>
-      <Link href="/" className="signin-back">Back to unitedpsa.org</Link>
+      <div className="signin-wrap">
+        <div className="signin-intro">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/logos/upsa-logo.png" alt="UPSA" className="signin-logo" />
+          <h1>UPSA Mentor Portal</h1>
+          <p className="signin-lede">A free network built for Pakistani students, alumni and professionals across the US.</p>
+          <ul className="signin-points">
+            {POINTS.map(point => <li key={point}>{point}</li>)}
+          </ul>
+        </div>
+
+        <div className="signin-box">
+          <AuthPanel key={initialMode} initialMode={initialMode} />
+        </div>
+
+        <p className="signin-fine">
+          Free, always. A referral is never guaranteed. &middot; <Link href="/">Back to unitedpsa.org</Link>
+        </p>
+      </div>
     </div>
   );
 }

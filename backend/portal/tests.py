@@ -48,6 +48,9 @@ class PortalApiTests(APITestCase):
             "role": "Engineer",
         }
         payload.update(fields)
+        if payload.get("university") and not payload.get("isProfessional"):
+            # Students need a graduation year once they set a university.
+            payload.setdefault("graduationYear", timezone.localdate().year + 1)
         res = self.client.patch(reverse("my-profile"), payload, format="json")
         self.assertEqual(res.status_code, 200, res.data)
         return res
@@ -62,12 +65,12 @@ class PortalApiTests(APITestCase):
 
         res = self.client.patch(
             reverse("my-profile"),
-            {"bio": "Backend curious junior", "referralsAvailable": True},
+            {"bio": "Backend curious junior", "mentoringAvailable": True},
             format="json",
         )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["bio"], "Backend curious junior")
-        self.assertEqual(res.data["referralsAvailable"], True)
+        self.assertEqual(res.data["mentoringAvailable"], True)
 
     def test_deleting_my_account_removes_everything_attached_to_it(self):
         self.as_(self.student)
@@ -420,9 +423,9 @@ class PortalApiTests(APITestCase):
         self.assertNotIn(self.mentor.id, ids)
 
     def test_discover_can_filter_to_referrals_only(self):
-        self.complete_profile(self.mentor, referralsAvailable=True)
+        self.complete_profile(self.mentor, isProfessional=True, referralsAvailable=True)
         no_referrals = User.objects.create(username="clerk:no-referrals-pro2")
-        self.complete_profile(no_referrals, referralsAvailable=False)
+        self.complete_profile(no_referrals, isProfessional=True, referralsAvailable=False)
 
         self.as_(self.student)
         res = self.client.get(reverse("professionals"), {"referralsAvailable": "true"})
@@ -484,7 +487,7 @@ class PortalApiTests(APITestCase):
         # already), but actually searching or filtering is a different
         # intent - you're looking for someone specific, and a connection
         # shouldn't become unfindable just because you're already connected.
-        self.complete_profile(self.mentor)
+        self.complete_profile(self.mentor, isProfessional=True)
         self.complete_profile(self.student)
         req = ConnectionRequest.objects.create(from_user=self.student, to_user=self.mentor, request_type="connect")
         self.as_(self.mentor)
@@ -588,19 +591,17 @@ class PortalApiTests(APITestCase):
 
         self.assertEqual([r["id"] for r in self.suggestions(me)], [ok.id])
 
-    def test_suggestions_fall_back_to_university_then_city(self):
+    def test_suggestions_need_a_shared_connection(self):
         me = self.member("me", university="DePaul University", location="Chicago, IL")
-        same_school = self.member("same-school", university="depaul university", location="Austin, TX")
-        same_city = self.member("same-city", university="UIC", location="Chicago, IL")
-        self.member("neither", university="UCF", location="Orlando, FL")
+        self.member("same-school", university="depaul university", location="Austin, TX")
+        self.member("same-city", university="UIC", location="Chicago, IL")
 
-        rows = self.suggestions(me)
-        self.assertEqual([(r["id"], r["reason"]) for r in rows], [(same_school.id, "university"), (same_city.id, "city")])
+        self.assertEqual(self.suggestions(me), [])
 
     def test_home_counts_members_open_to_mentoring_and_referrals(self):
-        me = self.member("me", mentoringAvailable=True, referralsAvailable=True)
+        me = self.member("me", isProfessional=True, mentoringAvailable=True, referralsAvailable=True)
         self.member("mentor-only", mentoringAvailable=True)
-        self.member("both", mentoringAvailable=True, referralsAvailable=True)
+        self.member("both", isProfessional=True, mentoringAvailable=True, referralsAvailable=True)
         hidden = self.member("hidden-mentor", mentoringAvailable=True)
         Profile.objects.filter(user=hidden).update(hidden=True)
 
@@ -1927,3 +1928,473 @@ class SeedDemoTests(APITestCase):
         self.seed()
         self.assertEqual(ConnectionRequest.objects.filter(to_user=self.me, status="pending").count(), 3)
         self.assertFalse(ConnectionRequest.objects.filter(Q(to_user=newer) | Q(from_user=newer)).exists())
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class ProfileStatusTests(APITestCase):
+    STUDENT = {
+        "isProfessional": False,
+        "currentlyStudying": True,
+        "university": "UCF",
+        "major": "CS",
+        "location": "Orlando, FL",
+        "graduationYear": timezone.localdate().year + 1,
+    }
+    WORKING = {"isProfessional": True, "currentlyStudying": False, "company": "Acme", "role": "Engineer", "location": "Austin, TX"}
+    BOTH = {
+        "isProfessional": True,
+        "currentlyStudying": True,
+        "company": "Acme",
+        "role": "Engineer",
+        "university": "UT Austin",
+        "major": "MBA",
+        "location": "Austin, TX",
+    }
+
+    def setUp(self):
+        self.user = User.objects.create(username="clerk:status")
+        self.client.force_authenticate(user=self.user)
+
+    def patch(self, payload):
+        return self.client.patch(reverse("my-profile"), payload, format="json")
+
+    def profile(self):
+        return Profile.objects.get(user=self.user)
+
+    def test_each_status_saves(self):
+        for payload, status in ((self.STUDENT, "student"), (self.WORKING, "working"), (self.BOTH, "both")):
+            with self.subTest(status=status):
+                res = self.patch(payload)
+                self.assertEqual(res.status_code, 200, res.data)
+                self.assertEqual(self.profile().status, status)
+                self.assertEqual(res.data["currentlyStudying"], payload["currentlyStudying"])
+
+    def test_each_status_needs_its_fields(self):
+        for payload in (self.STUDENT, self.WORKING, self.BOTH):
+            for field in [k for k in payload if k not in ("isProfessional", "currentlyStudying")]:
+                with self.subTest(status=payload, missing=field):
+                    Profile.objects.filter(user=self.user).delete()
+                    res = self.patch({**payload, field: ""})
+                    self.assertEqual(res.status_code, 400)
+                    self.assertIn(field, res.data)
+
+    def test_working_to_student_clears_the_job_and_referrals(self):
+        self.patch({**self.WORKING, "university": "UCF", "major": "CS", "referralsAvailable": True})
+        self.assertTrue(self.profile().referrals_available)
+        res = self.patch(self.STUDENT)
+        self.assertEqual(res.status_code, 200, res.data)
+        profile = self.profile()
+        self.assertEqual((profile.company, profile.role), ("", ""))
+        self.assertFalse(profile.referrals_available)
+        self.assertEqual(profile.status, "student")
+
+    def test_student_to_working(self):
+        self.patch(self.STUDENT)
+        res = self.patch(self.WORKING)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(self.profile().status, "working")
+        # The university stays as their alma mater.
+        self.assertEqual(self.profile().university, "UCF")
+
+    def test_both_to_working_keeps_the_university(self):
+        self.patch(self.BOTH)
+        res = self.patch({"isProfessional": True, "currentlyStudying": False})
+        self.assertEqual(res.status_code, 200, res.data)
+        profile = self.profile()
+        self.assertEqual(profile.status, "working")
+        self.assertEqual(profile.university, "UT Austin")
+        self.assertFalse(profile.currently_studying)
+
+    def test_working_to_both_and_student_to_both(self):
+        self.patch(self.WORKING)
+        self.assertEqual(self.patch(self.BOTH).status_code, 200)
+        self.assertEqual(self.profile().status, "both")
+
+        Profile.objects.filter(user=self.user).delete()
+        self.patch(self.STUDENT)
+        self.assertEqual(self.patch(self.BOTH).status_code, 200)
+        self.assertEqual(self.profile().status, "both")
+
+    def test_students_cannot_offer_referrals(self):
+        self.patch(self.STUDENT)
+        res = self.patch({"referralsAvailable": True})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("referralsAvailable", res.data)
+        self.assertFalse(self.profile().referrals_available)
+
+        # Not even in the same request that makes them a student.
+        Profile.objects.filter(user=self.user).delete()
+        res = self.patch({**self.STUDENT, "referralsAvailable": True})
+        self.assertEqual(res.status_code, 400)
+
+    def test_working_members_can_offer_referrals(self):
+        for payload in (self.WORKING, self.BOTH):
+            with self.subTest(payload=payload):
+                Profile.objects.filter(user=self.user).delete()
+                self.patch(payload)
+                res = self.patch({"referralsAvailable": True})
+                self.assertEqual(res.status_code, 200, res.data)
+                self.assertTrue(self.profile().referrals_available)
+
+    def test_settings_switches_work_on_an_unfinished_profile(self):
+        res = self.patch({"mentoringAvailable": True})
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(self.profile().mentoring_available)
+
+    def test_search_finds_members_by_university_and_major(self):
+        other = User.objects.create(username="clerk:searchable")
+        self.client.force_authenticate(user=other)
+        self.client.post(reverse("upload-avatar"), {"file": _fake_image()}, format="multipart")
+        self.patch({**self.STUDENT, "name": "Sana", "bio": "Hi", "university": "Rice University", "major": "Bioengineering"})
+
+        self.client.force_authenticate(user=self.user)
+        for term in ("rice", "bioeng"):
+            with self.subTest(term=term):
+                res = self.client.get(reverse("professionals"), {"search": term})
+                self.assertIn(other.id, [m["id"] for m in res.data["results"]])
+
+
+    # --- switching moves the job on Work experience ------------------------
+
+    def jobs(self):
+        return list(WorkExperience.objects.filter(profile__user=self.user).order_by("id"))
+
+    def test_switching_to_student_ends_the_matching_job_today(self):
+        self.patch(self.WORKING)
+        profile = self.profile()
+        current = WorkExperience.objects.get(profile=profile, company="Acme")
+        current.start_date = timezone.localdate() - timedelta(days=400)
+        current.save()
+
+        res = self.patch(self.STUDENT)
+        self.assertEqual(res.status_code, 200, res.data)
+        current.refresh_from_db()
+        self.assertEqual(current.end_date, timezone.localdate())
+        self.assertFalse(current.currently_working)
+        self.assertEqual(len(self.jobs()), 1)
+
+    def test_switching_to_student_matches_the_company_case_insensitively(self):
+        self.patch(self.WORKING)
+        WorkExperience.objects.filter(profile__user=self.user).update(company="ACME", currently_working=False)
+        self.patch(self.STUDENT)
+        self.assertEqual(len(self.jobs()), 1)
+        self.assertEqual(self.jobs()[0].end_date, timezone.localdate())
+
+    def test_switching_to_student_creates_the_job_when_missing(self):
+        self.patch(self.WORKING)
+        WorkExperience.objects.filter(profile__user=self.user).delete()
+
+        res = self.patch({**self.STUDENT, "jobStartedOn": "2023-06-01"})
+        self.assertEqual(res.status_code, 200, res.data)
+        [job] = self.jobs()
+        self.assertEqual((job.company, job.job_title), ("Acme", "Engineer"))
+        self.assertEqual(str(job.start_date), "2023-06-01")
+        self.assertEqual(job.end_date, timezone.localdate())
+        self.assertFalse(job.currently_working)
+
+    def test_the_start_date_is_optional_but_not_in_the_future(self):
+        self.patch(self.WORKING)
+        WorkExperience.objects.filter(profile__user=self.user).delete()
+        future = (timezone.localdate() + timedelta(days=40)).isoformat()
+        self.assertEqual(self.patch({**self.STUDENT, "jobStartedOn": future}).status_code, 400)
+        self.assertEqual(self.profile().status, "working")
+
+        self.assertEqual(self.patch(self.STUDENT).status_code, 200)
+        self.assertIsNone(self.jobs()[0].start_date)
+
+    def test_switching_never_deletes_experience(self):
+        self.patch(self.WORKING)
+        profile = self.profile()
+        WorkExperience.objects.create(profile=profile, company="Old Co", job_title="Intern", end_date=timezone.localdate() - timedelta(days=900))
+        WorkExperience.objects.create(profile=profile, company="Side Gig", job_title="Tutor", currently_working=True)
+        before = {job.id for job in self.jobs()}
+
+        for payload in (self.STUDENT, self.WORKING, self.BOTH, self.STUDENT, self.BOTH):
+            self.assertEqual(self.patch(payload).status_code, 200)
+            self.assertTrue(before <= {job.id for job in self.jobs()})
+
+        # Only the job at their own company is ended; the side gig stays current.
+        side = WorkExperience.objects.get(profile=profile, company="Side Gig")
+        self.assertTrue(side.currently_working)
+        self.assertIsNone(side.end_date)
+
+    def test_a_student_editing_their_profile_gets_no_experience(self):
+        # A student with a company left over from before, saving as a student again.
+        self.patch(self.STUDENT)
+        Profile.objects.filter(user=self.user).update(company="Acme", role="Intern")
+
+        res = self.patch({**self.STUDENT, "bio": "Updated", "jobStartedOn": "2023-06-01"})
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(self.jobs(), [])
+        self.assertEqual(self.profile().company, "")
+
+    def test_switching_back_to_working_creates_a_current_job(self):
+        self.patch(self.WORKING)
+        self.patch(self.STUDENT)
+        res = self.patch({**self.BOTH, "company": "Globex", "role": "Analyst"})
+        self.assertEqual(res.status_code, 200, res.data)
+        globex = WorkExperience.objects.get(profile__user=self.user, company="Globex")
+        self.assertEqual(globex.job_title, "Analyst")
+        self.assertTrue(globex.currently_working)
+        self.assertIsNone(globex.end_date)
+        self.assertEqual(globex.start_date, timezone.localdate().replace(day=1))
+        # The old job is still there as a past role.
+        self.assertIsNotNone(WorkExperience.objects.get(profile__user=self.user, company="Acme").end_date)
+
+    def test_switching_to_working_reuses_a_current_job(self):
+        self.patch(self.STUDENT)
+        WorkExperience.objects.create(profile=self.profile(), company="Acme", job_title="Engineer", currently_working=True)
+        self.patch(self.WORKING)
+        self.assertEqual(len(self.jobs()), 1)
+
+    def test_a_students_past_company_is_not_found_in_discover(self):
+        other = User.objects.create(username="clerk:former-pro")
+        self.client.force_authenticate(user=other)
+        self.client.post(reverse("upload-avatar"), {"file": _fake_image()}, format="multipart")
+        self.patch({**self.WORKING, "name": "Bilal", "bio": "Hi", "company": "Initech"})
+        self.patch(self.STUDENT)
+
+        self.client.force_authenticate(user=self.user)
+        res = self.client.get(reverse("professionals"), {"search": "ucf"})
+        self.assertIn(other.id, [m["id"] for m in res.data["results"]])
+        for params in ({"search": "initech"}, {"company": "initech"}):
+            with self.subTest(params=params):
+                res = self.client.get(reverse("professionals"), params)
+                self.assertNotIn(other.id, [m["id"] for m in res.data["results"]])
+
+    # --- history stays in step, without duplicates -------------------------
+
+    def schools(self):
+        return list(Education.objects.filter(profile__user=self.user).order_by("id"))
+
+    def test_working_again_reopens_the_job_it_just_ended(self):
+        self.patch(self.WORKING)
+        self.patch(self.STUDENT)
+        self.patch(self.WORKING)
+        [job] = self.jobs()
+        self.assertIsNone(job.end_date)
+        self.assertTrue(job.currently_working)
+
+    def test_switching_to_student_twice_in_a_month_adds_one_entry(self):
+        self.patch(self.WORKING)
+        WorkExperience.objects.filter(profile__user=self.user).delete()
+        self.patch(self.STUDENT)
+        # Back to working at the same company, then student again.
+        Profile.objects.filter(user=self.user).update(is_professional=True, currently_studying=False, company="Acme", role="Engineer")
+        WorkExperience.objects.filter(profile__user=self.user).update(currently_working=False)
+        self.patch(self.STUDENT)
+        [job] = self.jobs()
+        self.assertEqual(job.end_date, timezone.localdate())
+
+    def test_changing_company_ends_the_old_job_and_starts_the_new_one(self):
+        for payload in ({"company": "Globex", "role": "Analyst"}, {**self.WORKING, "company": "Initech", "role": "Lead"}):
+            with self.subTest(payload=payload):
+                Profile.objects.filter(user=self.user).delete()
+                self.patch(self.WORKING)
+                self.patch(payload)
+                acme = WorkExperience.objects.get(profile__user=self.user, company="Acme")
+                self.assertEqual(acme.end_date, timezone.localdate())
+                self.assertFalse(acme.currently_working)
+                new = WorkExperience.objects.get(profile__user=self.user, company=payload["company"])
+                self.assertEqual((new.job_title, new.end_date), (payload["role"], None))
+                self.assertTrue(new.currently_working)
+                self.assertEqual(new.start_date, timezone.localdate().replace(day=1))
+
+    def test_saving_the_same_company_changes_nothing(self):
+        self.patch(self.WORKING)
+        self.patch({**self.WORKING, "company": "ACME ", "bio": "Edited"})
+        [job] = self.jobs()
+        self.assertTrue(job.currently_working)
+
+    def test_finishing_study_ends_the_education_this_year(self):
+        self.patch(self.BOTH)
+        res = self.patch({"isProfessional": True, "currentlyStudying": False})
+        self.assertEqual(res.status_code, 200, res.data)
+        [school] = self.schools()
+        self.assertEqual((school.school, school.end_year, school.currently_studying), ("UT Austin", timezone.localdate().year, False))
+        self.assertEqual(self.profile().university, "UT Austin")
+
+    def test_starting_study_adds_a_current_education(self):
+        self.patch(self.WORKING)
+        self.assertEqual(self.schools(), [])
+        self.patch(self.BOTH)
+        [school] = self.schools()
+        self.assertEqual((school.school, school.field_of_study, school.currently_studying), ("UT Austin", "MBA", True))
+
+    def test_starting_study_again_reopens_the_education(self):
+        self.patch(self.WORKING)
+        self.patch(self.BOTH)
+        self.patch({"isProfessional": True, "currentlyStudying": False})
+        self.patch(self.BOTH)
+        [school] = self.schools()
+        self.assertTrue(school.currently_studying)
+        self.assertIsNone(school.end_year)
+
+    def test_a_student_who_starts_working_has_graduated(self):
+        year = timezone.localdate().year
+        self.patch({**self.STUDENT, "graduationYear": year + 2})
+        self.patch(self.WORKING)
+        [school] = self.schools()
+        self.assertEqual((school.school, school.end_year, school.currently_studying), ("UCF", year, False))
+
+    def test_onboarding_as_working_adds_a_current_job(self):
+        self.patch(self.WORKING)
+        [job] = self.jobs()
+        self.assertEqual((job.company, job.job_title, job.end_date), ("Acme", "Engineer", None))
+        self.assertEqual(job.start_date, timezone.localdate().replace(day=1))
+        self.assertEqual(self.schools(), [])
+
+    def test_onboarding_as_a_student_adds_a_current_education(self):
+        year = timezone.localdate().year + 2
+        res = self.patch({**self.STUDENT, "graduationYear": year})
+        self.assertEqual(res.status_code, 200, res.data)
+        [school] = self.schools()
+        self.assertEqual((school.school, school.field_of_study, school.end_year), ("UCF", "CS", year))
+        self.assertTrue(school.currently_studying)
+        self.assertEqual(self.jobs(), [])
+
+    def test_onboarding_as_working_and_studying_adds_both(self):
+        self.patch(self.BOTH)
+        [job] = self.jobs()
+        [school] = self.schools()
+        self.assertTrue(job.currently_working)
+        self.assertEqual((school.school, school.currently_studying), ("UT Austin", True))
+
+    def test_a_student_can_change_their_graduation_year(self):
+        year = timezone.localdate().year
+        self.patch({**self.STUDENT, "graduationYear": year + 1})
+        self.patch({"graduationYear": year + 3})
+        [school] = self.schools()
+        self.assertEqual(school.end_year, year + 3)
+
+    def test_graduation_year_is_from_last_year_to_six_years_ahead(self):
+        year = timezone.localdate().year
+        for grad, ok in ((year - 2, False), (year - 1, True), (year + 6, True), (year + 7, False)):
+            with self.subTest(year=grad):
+                Profile.objects.filter(user=self.user).delete()
+                res = self.patch({**self.STUDENT, "graduationYear": grad})
+                self.assertEqual(res.status_code, 200 if ok else 400, res.data)
+                if not ok:
+                    self.assertIn("graduationYear", res.data)
+
+    def test_switching_back_and_forth_never_duplicates_anything(self):
+        year = timezone.localdate().year
+        student = {**self.STUDENT, "university": "UT Austin", "major": "MBA", "graduationYear": year + 1}
+        for payload in [self.WORKING, student, self.BOTH, self.WORKING, self.BOTH, student, self.WORKING] * 2:
+            res = self.patch(payload)
+            self.assertEqual(res.status_code, 200, res.data)
+
+        companies = [job.company.lower() for job in self.jobs()]
+        self.assertEqual(companies, ["acme"])
+        schools = [(e.school.lower(), e.field_of_study.lower()) for e in self.schools()]
+        self.assertEqual(len(schools), len(set(schools)), schools)
+        # Ends as working: the job is current, studying is over.
+        self.assertTrue(self.jobs()[0].currently_working)
+        self.assertFalse(any(e.currently_studying for e in self.schools()))
+    # --- graduation year is required for students --------------------------
+
+    def test_switching_to_student_needs_a_graduation_year(self):
+        self.patch(self.WORKING)
+        payload = {k: v for k, v in self.STUDENT.items() if k != "graduationYear"}
+        res = self.patch(payload)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("graduationYear", res.data)
+        self.assertEqual(self.profile().status, "working")
+
+    def test_onboarding_as_a_student_needs_a_graduation_year(self):
+        res = self.patch({k: v for k, v in self.STUDENT.items() if k != "graduationYear"})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("graduationYear", res.data)
+
+    def test_a_student_changing_university_needs_a_graduation_year(self):
+        self.patch(self.STUDENT)
+        res = self.patch({"university": "Rice", "major": "Physics"})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("graduationYear", res.data)
+        self.assertEqual(self.profile().university, "UCF")
+
+    def test_the_required_graduation_year_must_be_in_range(self):
+        self.patch(self.WORKING)
+        res = self.patch({**self.STUDENT, "graduationYear": timezone.localdate().year + 9})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("graduationYear", res.data)
+
+    def test_student_saves_that_dont_touch_status_need_no_graduation_year(self):
+        self.patch(self.STUDENT)
+        for payload in ({"mentoringAvailable": True}, {"bio": "Edited", "location": "Tampa, FL"}, {"university": "ucf "}):
+            with self.subTest(payload=payload):
+                self.assertEqual(self.patch(payload).status_code, 200)
+
+    def test_working_members_need_no_graduation_year(self):
+        self.assertEqual(self.patch(self.WORKING).status_code, 200)
+        self.assertEqual(self.patch(self.BOTH).status_code, 200)
+        self.assertEqual(self.patch({**self.BOTH, "university": "Rice"}).status_code, 200)
+
+    # --- changing university while studying --------------------------------
+
+    def test_a_student_changing_university_moves_their_education(self):
+        year = timezone.localdate().year
+        self.patch(self.STUDENT)
+        res = self.patch({"university": "Rice", "major": "Physics", "graduationYear": year + 3})
+        self.assertEqual(res.status_code, 200, res.data)
+
+        ucf = Education.objects.get(profile__user=self.user, school="UCF")
+        self.assertEqual((ucf.end_year, ucf.currently_studying), (year, False))
+        rice = Education.objects.get(profile__user=self.user, school="Rice")
+        self.assertEqual((rice.field_of_study, rice.end_year, rice.currently_studying), ("Physics", year + 3, True))
+
+    def test_working_and_studying_changing_university_moves_their_education(self):
+        year = timezone.localdate().year
+        self.patch(self.BOTH)
+        res = self.patch({**self.BOTH, "university": "Rice", "major": "MBA"})
+        self.assertEqual(res.status_code, 200, res.data)
+
+        old = Education.objects.get(profile__user=self.user, school="UT Austin")
+        self.assertEqual((old.end_year, old.currently_studying), (year, False))
+        new = Education.objects.get(profile__user=self.user, school="Rice")
+        self.assertTrue(new.currently_studying)
+        # The job isn't touched by a change of school.
+        [job] = self.jobs()
+        self.assertTrue(job.currently_working)
+
+    def test_changing_university_back_and_forth_reopens_entries(self):
+        year = timezone.localdate().year
+        for school in ("Rice", "UCF", "Rice", "UCF"):
+            res = self.patch({**self.STUDENT, "university": school, "major": "CS", "graduationYear": year + 2})
+            self.assertEqual(res.status_code, 200, res.data)
+
+        schools = sorted((e.school, e.currently_studying) for e in self.schools())
+        self.assertEqual(schools, [("Rice", False), ("UCF", True)])
+        self.assertEqual(Education.objects.get(profile__user=self.user, school="UCF").end_year, year + 2)
+
+    def test_same_university_in_different_case_is_not_a_change(self):
+        self.patch(self.STUDENT)
+        self.patch({**self.STUDENT, "university": "ucf"})
+        [school] = self.schools()
+        self.assertTrue(school.currently_studying)
+
+    def test_a_working_member_changing_alma_mater_touches_no_education(self):
+        self.patch(self.STUDENT)
+        self.patch(self.WORKING)
+        before = [(e.id, e.end_year, e.currently_studying) for e in self.schools()]
+        self.patch({**self.WORKING, "university": "Rice"})
+        self.assertEqual([(e.id, e.end_year, e.currently_studying) for e in self.schools()], before)
+
+class StatusMigrationTests(APITestCase):
+    def test_existing_non_professionals_become_students_without_referrals(self):
+        import importlib
+
+        from django.apps import apps
+
+        migration = importlib.import_module("portal.migrations.0023_profile_currently_studying")
+        student = Profile.objects.create(user=User.objects.create(username="clerk:old-student"), referrals_available=True)
+        pro = Profile.objects.create(
+            user=User.objects.create(username="clerk:old-pro"), is_professional=True, referrals_available=True
+        )
+
+        migration.mark_existing_students(apps, None)
+
+        student.refresh_from_db()
+        pro.refresh_from_db()
+        self.assertEqual((student.currently_studying, student.referrals_available), (True, False))
+        self.assertEqual((pro.currently_studying, pro.referrals_available), (False, True))

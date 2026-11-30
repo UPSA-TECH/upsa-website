@@ -7,10 +7,10 @@ import { UserSearch, Flag, MessageSquare, Ban } from 'lucide-react';
 import { usePortalData } from '../../../_lib/PortalDataProvider';
 import { useChatWidget } from '../../../_lib/ChatWidgetProvider';
 import { ApiError } from '../../../_lib/api';
-import { relationshipWith } from '../../../_lib/relationship';
+import { mutualLabel, relationshipWith, roleLine } from '../../../_lib/relationship';
 import Avatar from '../../../_components/Avatar';
 import StatusPill from '../../../_components/StatusPill';
-import { MemberPills } from '../../../_components/Pills';
+import { ContextLines, OpenToLines } from '../../../_components/Pills';
 import SendRequestModal from '../../../_components/SendRequestModal';
 import { useToast } from '../../../_components/Toast';
 
@@ -79,8 +79,6 @@ export default function ProfessionalDetail({ id }: { id: string }) {
 
   const relationship = relationshipWith(id, currentUserId, state.requests, state.connections);
   const firstName = professional.name.split(' ')[0];
-  const isStudentType = Boolean(professional.university && professional.major);
-  const isProfessionalType = Boolean(professional.company && professional.role);
 
   async function handleReport() {
     if (!window.confirm(`Report ${firstName}'s profile as fake or suspicious?`)) return;
@@ -172,12 +170,12 @@ export default function ProfessionalDetail({ id }: { id: string }) {
         />
         <div className="pf-detail-info">
           <h1>{professional.name}</h1>
-          {isProfessionalType && <div className="headline">{professional.role} at {professional.company}</div>}
-          {isStudentType && <div className="headline">{professional.major} at {professional.university}</div>}
+          <div className="headline">{professional.headline?.trim() || roleLine(professional)}</div>
+          <ContextLines member={professional} className="profile-context" />
           <div className="meta-line">
-            {[professional.location, professional.mutualCount > 0 && `${professional.mutualCount} mutual`].filter(Boolean).join(' · ')}
+            {[professional.location, mutualLabel(professional.mutualCount)].filter(Boolean).join(' · ')}
           </div>
-          <MemberPills member={professional} />
+          <OpenToLines member={professional} emptyText={null} className="profile-open-to" />
         </div>
         <div className="pf-detail-actions">{actions}</div>
       </div>
@@ -193,81 +191,83 @@ export default function ProfessionalDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <div className="detail-card">
-        <h3>About</h3>
-        <p>{professional.bio}</p>
+      <div className="profile-stack">
+        <div className="detail-card">
+          <h3>About</h3>
+          <p>{professional.bio}</p>
+        </div>
+
+        {professional.referralsAvailable && (
+          <div className="detail-card">
+            <h3>Referrals</h3>
+            <p className="hint">
+              {firstName} is open to referral conversations. A referral is never guaranteed. It&apos;s entirely {firstName}&apos;s discretion.
+            </p>
+          </div>
+        )}
+
+        {professional.experience.length > 0 && (
+          <div className="detail-card">
+            <h3>Experience</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {professional.experience.map(exp => (
+                <div key={exp.id} className="entry-row">
+                  <div>
+                    <strong>{exp.jobTitle}</strong>
+                    <div className="sub">{exp.company}{exp.employmentType ? ` · ${exp.employmentType}` : ''}</div>
+                    <div className="sub">{exp.startDate ?? ''}{exp.startDate || exp.endDate ? ' - ' : ''}{exp.currentlyWorking ? 'Present' : exp.endDate ?? ''}</div>
+                    {exp.description && <p style={{ marginTop: 6, fontSize: 13 }}>{exp.description}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {professional.education.length > 0 && (
+          <div className="detail-card">
+            <h3>Education</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {professional.education.map(edu => (
+                <div key={edu.id} className="entry-row">
+                  <div>
+                    <strong>{edu.school}</strong>
+                    {(edu.degree || edu.fieldOfStudy) && <div className="sub">{[edu.degree, edu.fieldOfStudy].filter(Boolean).join(', ')}</div>}
+                    <div className="sub">{edu.startYear ?? ''}{edu.startYear || edu.endYear ? ' - ' : ''}{edu.currentlyStudying ? (edu.endYear ? `${edu.endYear} (expected)` : 'Present') : edu.endYear ?? ''}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {professional.certifications.length > 0 && (
+          <div className="detail-card">
+            <h3>Licenses &amp; certifications</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {professional.certifications.map(cert => (
+                <div key={cert.id} className="entry-row">
+                  <div>
+                    <strong>{cert.name}</strong>
+                    {cert.issuingOrganization && <div className="sub">{cert.issuingOrganization}</div>}
+                    {cert.issueDate && <div className="sub">Issued {cert.issueDate}{cert.expirationDate ? ` · Expires ${cert.expirationDate}` : ''}</div>}
+                    {cert.credentialUrl && <a href={cert.credentialUrl} target="_blank" rel="noopener noreferrer" className="text-link">View credential</a>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {professional.skills.length > 0 && (
+          <div className="detail-card">
+            <h3>Skills &amp; expertise</h3>
+            <div className="skill-pills">
+              {professional.skills.map(s => <span key={s}>{s}</span>)}
+            </div>
+          </div>
+        )}
       </div>
-
-      {professional.referralsAvailable && (
-        <div className="detail-card">
-          <h3>Referrals</h3>
-          <p className="hint">
-            {firstName} is open to referral conversations. A referral is never guaranteed. It&apos;s entirely {firstName}&apos;s discretion.
-          </p>
-        </div>
-      )}
-
-      {professional.experience.length > 0 && (
-        <div className="detail-card">
-          <h3>Experience</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {professional.experience.map(exp => (
-              <div key={exp.id} className="entry-row">
-                <div>
-                  <strong>{exp.jobTitle}</strong>
-                  <div className="sub">{exp.company}{exp.employmentType ? ` · ${exp.employmentType}` : ''}</div>
-                  <div className="sub">{exp.startDate ?? ''}{exp.startDate || exp.endDate ? ' - ' : ''}{exp.currentlyWorking ? 'Present' : exp.endDate ?? ''}</div>
-                  {exp.description && <p style={{ marginTop: 6, fontSize: 13 }}>{exp.description}</p>}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {professional.education.length > 0 && (
-        <div className="detail-card">
-          <h3>Education</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {professional.education.map(edu => (
-              <div key={edu.id} className="entry-row">
-                <div>
-                  <strong>{edu.school}</strong>
-                  {(edu.degree || edu.fieldOfStudy) && <div className="sub">{[edu.degree, edu.fieldOfStudy].filter(Boolean).join(', ')}</div>}
-                  <div className="sub">{edu.startYear ?? ''}{edu.startYear || edu.endYear ? ' - ' : ''}{edu.currentlyStudying ? 'Present' : edu.endYear ?? ''}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {professional.certifications.length > 0 && (
-        <div className="detail-card">
-          <h3>Licenses &amp; certifications</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {professional.certifications.map(cert => (
-              <div key={cert.id} className="entry-row">
-                <div>
-                  <strong>{cert.name}</strong>
-                  {cert.issuingOrganization && <div className="sub">{cert.issuingOrganization}</div>}
-                  {cert.issueDate && <div className="sub">Issued {cert.issueDate}{cert.expirationDate ? ` · Expires ${cert.expirationDate}` : ''}</div>}
-                  {cert.credentialUrl && <a href={cert.credentialUrl} target="_blank" rel="noopener noreferrer" className="text-link">View credential</a>}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {professional.skills.length > 0 && (
-        <div className="detail-card">
-          <h3>Skills &amp; expertise</h3>
-          <div className="skill-pills">
-            {professional.skills.map(s => <span key={s}>{s}</span>)}
-          </div>
-        </div>
-      )}
 
       {modalOpen && (
         <SendRequestModal

@@ -6,9 +6,19 @@ import { portalClerkAppearance } from '@/lib/portal-clerk-appearance';
 
 export type AuthMode = 'sign-in' | 'sign-up';
 
-const SWITCH: Record<AuthMode, { text: string; label: string }> = {
-  'sign-in': { text: 'New to the UPSA portal?', label: 'Create an account' },
-  'sign-up': { text: 'Already a member?', label: 'Sign in' },
+const COPY: Record<AuthMode, { title: string; sub: string; switchText: string; switchLabel: string }> = {
+  'sign-in': {
+    title: 'Sign in',
+    sub: 'Welcome back to the UPSA community.',
+    switchText: 'New here?',
+    switchLabel: 'Create an account',
+  },
+  'sign-up': {
+    title: 'Create your account',
+    sub: 'Join the UPSA community. It takes a minute.',
+    switchText: 'Already a member?',
+    switchLabel: 'Sign in',
+  },
 };
 
 // Sign-in and sign-up share one page (/portal), so Clerk runs with hash
@@ -31,16 +41,10 @@ export default function AuthPanel({ initialMode }: { initialMode: AuthMode }) {
 
   return (
     <>
-      <div className="auth-switch" role="tablist" aria-label="Sign in or create an account">
-        <button type="button" role="tab" aria-selected={mode === 'sign-in'} onClick={() => switchTo('sign-in')}>
-          Sign in
-        </button>
-        <button type="button" role="tab" aria-selected={mode === 'sign-up'} onClick={() => switchTo('sign-up')}>
-          Create account
-        </button>
-      </div>
+      <h2 className="signin-box-title">{COPY[mode].title}</h2>
+      <p className="signin-box-sub">{COPY[mode].sub}</p>
 
-      <div className="portal-entry-clerk" role="tabpanel">
+      <div className="portal-entry-clerk">
         <ClerkLoading>
           <div className="auth-skeleton" aria-hidden="true">
             <span className="auth-skeleton-pill" />
@@ -67,9 +71,9 @@ export default function AuthPanel({ initialMode }: { initialMode: AuthMode }) {
       </div>
 
       <p className="portal-auth-foot">
-        {SWITCH[mode].text}{' '}
+        {COPY[mode].switchText}{' '}
         <button type="button" className="auth-switch-link" onClick={() => switchTo(mode === 'sign-in' ? 'sign-up' : 'sign-in')}>
-          {SWITCH[mode].label}
+          {COPY[mode].switchLabel}
         </button>
       </p>
     </>

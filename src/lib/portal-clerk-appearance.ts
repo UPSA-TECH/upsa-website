@@ -18,15 +18,17 @@ const GREEN_SOFT = '#EEF3F0';
 const INK = '#141414';
 const INK_3 = '#666666';
 const RULE = '#E3E2DE';
+const INPUT_BORDER = '#DAD9D5';
 const DANGER = '#B42318';
 const SANS = 'var(--font-inter), Inter, system-ui, sans-serif';
 
-const label = { fontFamily: SANS, fontSize: '13px', fontWeight: 600, color: INK } as const;
+const label = { fontFamily: SANS, fontSize: '13px', fontWeight: 500, color: '#444444' } as const;
 
-// The portal's one button: white, green border, green text.
+// The portal's one button: white, green border, green text. Pill-shaped and
+// taller on the sign-in box.
 const outlineButton = {
-  height: '40px',
-  borderRadius: '16px',
+  height: '46px',
+  borderRadius: '23px',
   border: `1px solid ${GREEN}`,
   background: '#ffffff',
   backgroundImage: 'none',
@@ -78,7 +80,13 @@ export const portalClerkAppearance = {
 
     socialButtonsRoot: { margin: 0 },
     socialButtons: { gap: '10px' },
-    socialButtonsBlockButton: { ...outlineButton, padding: '0 16px' },
+    // Clerk's own social button rule is more specific than a plain element
+    // style, so the size, border and shadow go in a doubled selector.
+    socialButtonsBlockButton: {
+      ...outlineButton,
+      padding: '0 16px',
+      '&&': { height: '46px', borderWidth: '1px', borderStyle: 'solid', borderColor: GREEN, boxShadow: 'none' },
+    },
     socialButtonsBlockButtonText: { fontFamily: SANS, fontSize: '14px', fontWeight: 600, color: GREEN },
     socialButtonsProviderIcon: { width: '18px', height: '18px' },
     lastAuthenticationStrategyBadge: {
@@ -92,9 +100,9 @@ export const portalClerkAppearance = {
     },
 
     // The "or" divider: no extra margin - main's gap already spaces it.
-    dividerRow: { margin: 0 },
+    dividerRow: { margin: '6px 0' },
     dividerLine: { background: RULE, height: '1px' },
-    dividerText: { fontFamily: SANS, fontSize: '12px', color: INK_3, margin: '0 12px' },
+    dividerText: { fontFamily: SANS, fontSize: '12px', color: '#999999', margin: '0 12px' },
 
     form: { gap: '14px' },
     formFieldRow: { margin: 0 },
@@ -102,31 +110,33 @@ export const portalClerkAppearance = {
     formFieldLabelRow: { marginBottom: '6px' },
     formFieldAction: { fontFamily: SANS, fontSize: '12.5px', fontWeight: 600, color: GREEN },
     formFieldInput: {
-      height: '40px',
-      padding: '0 12px',
+      height: '46px',
+      padding: '0 14px',
       fontFamily: SANS,
       fontSize: '14px',
       color: INK,
       background: '#ffffff',
-      border: `1px solid ${RULE}`,
-      borderRadius: '8px',
+      border: `1px solid ${INPUT_BORDER}`,
+      borderRadius: '10px',
       boxShadow: 'none',
       transition: 'border-color .15s, box-shadow .15s',
-      '&:hover': { borderColor: '#C9C8C3' },
-      '&:focus': { borderColor: GREEN, boxShadow: `0 0 0 3px ${GREEN_SOFT}`, outline: 'none' },
+      // Same as the social buttons: Clerk's input rule outranks a plain style.
+      '&&': { height: '46px', minHeight: '46px', maxHeight: 'none', borderWidth: '1px', borderStyle: 'solid', borderColor: INPUT_BORDER, boxShadow: 'none' },
+      '&&:hover': { borderColor: '#C9C8C3' },
+      '&&:focus': { borderColor: GREEN, boxShadow: `0 0 0 3px ${GREEN_SOFT}`, outline: 'none' },
     },
     formFieldInputShowPasswordButton: { color: INK_3, '&:hover': { color: GREEN } },
-    otpCodeFieldInput: { borderColor: RULE, borderRadius: '8px', '&:focus': { borderColor: GREEN } },
+    otpCodeFieldInput: { borderColor: INPUT_BORDER, borderRadius: '10px', '&:focus': { borderColor: GREEN } },
 
     formButtonPrimary: { ...outlineButton, marginTop: '2px', '&::after': { display: 'none' } },
     formButtonReset: { color: GREEN, fontWeight: 600 },
     alternativeMethodsBlockButton: outlineButton,
-    identityPreview: { borderRadius: '16px', border: `1px solid ${RULE}`, background: '#ffffff' },
+    identityPreview: { borderRadius: '23px', border: `1px solid ${RULE}`, background: '#ffffff' },
     identityPreviewEditButton: { color: GREEN },
     backLink: { color: GREEN },
 
     // Clerk's footer band: transparent, and its "Don't have an account?" link
-    // is replaced by the portal's own Sign in / Create account switch.
+    // is replaced by the portal's own "New here?" line.
     footer: { background: 'transparent', marginTop: '4px', '& > div': { background: 'transparent' } },
     footerAction: { display: 'none' },
     footerActionLink: { color: GREEN, fontWeight: 600 },

@@ -450,6 +450,8 @@ class Command(BaseCommand):
             # Every other seeded member, so both pills and the filter have something to show.
             mentoring_available=index % 2 == 0,
             is_professional=is_pro,
+            # A few seeded professionals are still studying, so all three statuses show up.
+            currently_studying=not is_pro or (index % 4 == 1 and bool(spec.get("university"))),
             email_notifications=False,
             terms_accepted_at=timezone.now(),
         )

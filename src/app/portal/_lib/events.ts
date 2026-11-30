@@ -8,9 +8,9 @@ export type UpcomingEvent = {
   date: string; // YYYY-MM-DD
   time?: string;
   location: string;
+  category?: string;
+  status: 'upcoming' | 'past';
 };
-
-type ApiEvent = UpcomingEvent & { status: 'upcoming' | 'past' };
 
 // The public site's own events feed (src/app/api/events), not the portal
 // backend. Fetched once per page load and shared by every caller.
@@ -18,7 +18,7 @@ let cached: Promise<UpcomingEvent[]> | null = null;
 
 function fetchUpcoming(): Promise<UpcomingEvent[]> {
   cached ??= fetch('/api/events')
-    .then(res => (res.ok ? (res.json() as Promise<ApiEvent[]>) : []))
+    .then(res => (res.ok ? (res.json() as Promise<UpcomingEvent[]>) : []))
     .then(events => events.filter(e => e.status === 'upcoming').sort((a, b) => a.date.localeCompare(b.date)))
     .catch(() => {
       cached = null;
@@ -40,13 +40,4 @@ export function useUpcomingEvents(limit: number): UpcomingEvent[] | null {
     };
   }, [limit]);
   return events;
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-// Read straight from the string: new Date('YYYY-MM-DD') is UTC and would show
-// the day before for anyone west of Greenwich.
-export function eventMonthDay(date: string): { month: string; day: string } {
-  const [, month, day] = date.split('-');
-  return { month: MONTHS[Number(month) - 1] ?? '', day: String(Number(day)) };
 }

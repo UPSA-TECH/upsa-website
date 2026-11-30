@@ -53,6 +53,8 @@ export type Member = {
   // Connections I share with this member. Always 0 on my own profile.
   mutualCount: number;
   isProfessional: boolean;
+  // With isProfessional this gives the status: student, working, or both.
+  currentlyStudying: boolean;
   visible: boolean;
   // Suspended by an admin - unlike self-deactivation, the member can't undo it.
   suspended: boolean;
@@ -130,8 +132,8 @@ export type BlockedMember = {
   blockedAt: string;
 };
 
-// Why someone is suggested on Home: shared connections, or the same school or city.
-export type SuggestionReason = 'mutual' | 'university' | 'city';
+// Why someone is suggested on Home. Only shared connections count.
+export type SuggestionReason = 'mutual';
 
 export type HomeData = {
   mentoringCount: number;

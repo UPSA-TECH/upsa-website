@@ -8,32 +8,40 @@ import { BriefcaseBusiness, ChevronLeft, Heart, LogOut, UserRound } from 'lucide
 import { usePortalData } from '../../_lib/PortalDataProvider';
 import { useChatWidget } from '../../_lib/ChatWidgetProvider';
 import { ApiError } from '../../_lib/api';
-import { eventMonthDay, useUpcomingEvents } from '../../_lib/events';
-import { profileHref, roleLine } from '../../_lib/relationship';
+import { useUpcomingEvents } from '../../_lib/events';
+import { profileHref, relationshipWith, roleLine } from '../../_lib/relationship';
 import { byLatestMessage, shortTime, useNow } from '../../_lib/time';
-import type { HomeData, Member, SuggestionReason } from '../../_lib/types';
+import type { HomeData, Member } from '../../_lib/types';
+import EventListItem from '@/components/EventListItem';
 import Avatar from '../../_components/Avatar';
 import { REPORT_PROBLEM_EVENT } from '../../_components/BugReportWidget';
 import CardSkeleton from '../../_components/CardSkeleton';
 import MemberCard from '../../_components/MemberCard';
+import MemberRow from '../../_components/MemberRow';
 import { MemberPills, RequestTypePill } from '../../_components/Pills';
 import { useToast } from '../../_components/Toast';
 
 const WAITING_LIMIT = 3;
 const MESSAGES_LIMIT = 3;
-const EVENTS_LIMIT = 2;
-
-function suggestionNote(member: Member, reason: SuggestionReason): string {
-  if (reason === 'university') return `Also ${member.university}`;
-  if (reason === 'city') return `Also in ${member.location}`;
-  return `${member.mutualCount} mutual`;
-}
+const EVENTS_LIMIT = 3;
+const SUGGESTION_LIMIT = 8;
+const SKELETONS = 3;
 
 const countLabel = (count: number | undefined, label: string) => (count === undefined ? label : `${count} ${label}`);
 
 export default function HomePage() {
-  const { currentUser, currentUserId, state, loadHome, getCachedHome, respondToRequest, isConnectionUnread, isBlocked } =
-    usePortalData();
+  const {
+    currentUser,
+    currentUserId,
+    state,
+    loadHome,
+    getCachedHome,
+    loadProfessionals,
+    getCachedProfessionals,
+    respondToRequest,
+    isConnectionUnread,
+    isBlocked,
+  } = usePortalData();
   const { openChat } = useChatWidget();
   const { signOut } = useClerk();
   const router = useRouter();
@@ -50,9 +58,21 @@ export default function HomePage() {
     loadHome().then(setHome).catch(() => setHomeFailed(true));
   }, [loadHome]);
 
+  // With nobody to suggest, Home shows a few members from Discover instead.
+  const noSuggestions = home !== null && home.suggestions.length === 0;
+  const [discoverList, setDiscoverList] = useState<Member[] | null>(() => getCachedProfessionals());
+  useEffect(() => {
+    if (!noSuggestions) return;
+    loadProfessionals({})
+      .then(res => setDiscoverList(res.members))
+      .catch(() => setDiscoverList(list => list ?? []));
+  }, [noSuggestions, loadProfessionals]);
+  const discoverPicks = (discoverList ?? [])
+    .filter(m => !isBlocked(m.id) && relationshipWith(m.id, currentUserId, state.requests, state.connections).kind === 'none')
+    .slice(0, SUGGESTION_LIMIT);
+
   const firstName = currentUser.name.split(' ')[0];
   const connectionCount = state.connections.filter(c => c.memberIds.includes(currentUserId) && c.status === 'active').length;
-  const helpedCount = state.requests.filter(r => r.toId === currentUserId && r.status === 'accepted').length;
 
   const waiting = state.requests
     .filter(r => r.toId === currentUserId && r.status === 'pending')
@@ -90,11 +110,8 @@ export default function HomePage() {
               <div className="me-stat-num">{connectionCount}</div>
               <div className="me-stat-label">Connections</div>
             </Link>
-            <div>
-              <div className="me-stat-num">{helpedCount}</div>
-              <div className="me-stat-label">People helped</div>
-            </div>
           </div>
+          <Link href="/portal/profile" className="btn-outline btn-block me-card-view">View profile</Link>
         </section>
 
         <nav className="p-card side-menu" aria-label="Account">
@@ -177,28 +194,49 @@ export default function HomePage() {
           )}
         </section>
 
-        <section className="p-card suggest">
-          <div className="suggest-head">
-            <div>
-              <h2 className="hd">People you may know</h2>
-              <p className="t-sub">Connected to people you know, or from your university or city</p>
+        {noSuggestions ? (
+          <section className="p-card suggest">
+            <div className="suggest-head">
+              <div>
+                <h2 className="hd">Discover members</h2>
+                <p className="t-sub">Students and professionals across UPSA</p>
+              </div>
             </div>
-            <Link href="/portal/discover" className="p-card-link">See all</Link>
-          </div>
-          {home === null && !homeFailed ? (
-            <div className="suggest-grid">
-              {Array.from({ length: 3 }).map((_, i) => <CardSkeleton key={i} />)}
+            {discoverList === null ? (
+              <MemberRow label="Loading members">
+                {Array.from({ length: SKELETONS }).map((_, i) => <CardSkeleton key={i} />)}
+              </MemberRow>
+            ) : discoverPicks.length > 0 ? (
+              <MemberRow label="Members to discover">
+                {discoverPicks.map(member => <MemberCard key={member.id} member={member} />)}
+              </MemberRow>
+            ) : null}
+            <div className="suggest-foot">
+              <Link href="/portal/discover" className="btn-outline">Go to Discover to find more connections</Link>
             </div>
-          ) : !home || home.suggestions.length === 0 ? (
-            <p className="t-sub">No suggestions right now. Browse everyone in <Link href="/portal/discover" className="text-link">Discover</Link>.</p>
-          ) : (
-            <div className="suggest-grid">
-              {home.suggestions.map(({ member, reason }) => (
-                <MemberCard key={member.id} member={member} note={suggestionNote(member, reason)} />
-              ))}
+          </section>
+        ) : (
+          <section className="p-card suggest">
+            <div className="suggest-head">
+              <div>
+                <h2 className="hd">People you may know</h2>
+                <p className="t-sub">People connected to your connections</p>
+              </div>
+              <Link href="/portal/discover" className="p-card-link">See all</Link>
             </div>
-          )}
-        </section>
+            {home === null && !homeFailed ? (
+              <MemberRow label="Loading members">
+                {Array.from({ length: SKELETONS }).map((_, i) => <CardSkeleton key={i} />)}
+              </MemberRow>
+            ) : !home ? (
+              <p className="t-sub">Could not load suggestions. Browse everyone in <Link href="/portal/discover" className="text-link">Discover</Link>.</p>
+            ) : (
+              <MemberRow label="People you may know">
+                {home.suggestions.map(({ member }) => <MemberCard key={member.id} member={member} />)}
+              </MemberRow>
+            )}
+          </section>
+        )}
       </div>
 
       <aside className="home-col">
@@ -244,21 +282,9 @@ export default function HomePage() {
           {events === null ? null : events.length === 0 ? (
             <div className="p-row"><p className="t-sub">No upcoming events right now.</p></div>
           ) : (
-            events.map(event => {
-              const { month, day } = eventMonthDay(event.date);
-              return (
-                <div className="p-row top" key={event.slug}>
-                  <div className="event-date">
-                    <div className="mon">{month}</div>
-                    <div className="day">{day}</div>
-                  </div>
-                  <div className="row-main">
-                    <p className="t-title">{event.title}</p>
-                    <p className="t-sub">{[event.location, event.time].filter(Boolean).join(' · ')}</p>
-                  </div>
-                </div>
-              );
-            })
+            <div className="home-events">
+              {events.map(event => <EventListItem key={event.slug} event={event} href="/events" showTime />)}
+            </div>
           )}
           <Link href="/events" className="p-row more">See all events</Link>
         </section>

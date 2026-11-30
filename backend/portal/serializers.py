@@ -1,3 +1,6 @@
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import (
@@ -92,6 +95,7 @@ class ProfileSerializer(serializers.ModelSerializer):
     # both the incoming and already-saved values). No admin review - see
     # Profile.is_professional's comment for why.
     isProfessional = serializers.BooleanField(source="is_professional", required=False)
+    currentlyStudying = serializers.BooleanField(source="currently_studying", required=False)
     avatarUrl = serializers.SerializerMethodField()
     hasAvatar = serializers.SerializerMethodField()
     # Admin-only suspension - shown so the portal can tell the member, never
@@ -104,6 +108,12 @@ class ProfileSerializer(serializers.ModelSerializer):
     # Write-only: {"acceptTerms": true} records acceptance now. There's no
     # way to un-accept - once sent it just stays true.
     acceptTerms = serializers.BooleanField(write_only=True, required=False)
+    # Write-only: when switching to student moves a job that has no experience
+    # entry yet, this is the start date of the entry that gets created.
+    jobStartedOn = serializers.DateField(write_only=True, required=False, allow_null=True)
+    # Write-only: a student's graduation year, stored as the end year of their
+    # current education entry.
+    graduationYear = serializers.IntegerField(write_only=True, required=False, allow_null=True)
     # Read-only here - managed through their own /members/me/<kind>/ endpoints
     # below, not through a PATCH to the profile itself (each entry has its own
     # id to edit/delete, which doesn't fit a single flat profile PATCH).
@@ -129,6 +139,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "mentoringAvailable",
             "mutualCount",
             "isProfessional",
+            "currentlyStudying",
             "hidden",
             "deactivated",
             "avatarUrl",
@@ -137,6 +148,8 @@ class ProfileSerializer(serializers.ModelSerializer):
             "onboardingComplete",
             "termsAccepted",
             "acceptTerms",
+            "jobStartedOn",
+            "graduationYear",
             "education",
             "experience",
             "certifications",
@@ -166,7 +179,81 @@ class ProfileSerializer(serializers.ModelSerializer):
     def get_hasAvatar(self, obj):
         return bool(obj.avatar)
 
+    REQUIRED_MESSAGES = {
+        "university": "Add your university.",
+        "major": "Add your major.",
+        "company": "Add your company.",
+        "role": "Add your job title.",
+        "location": "Add your location.",
+    }
+    STATUS_FIELDS = {
+        "student": ["university", "major"],
+        "working": ["company", "role"],
+        "both": ["company", "role", "university", "major"],
+    }
+
+    def _check_status(self, instance, validated_data):
+        """Required fields per status and the referral rule. Mutates
+        validated_data for the fields a status change has to clear."""
+
+        def final(field):
+            return validated_data.get(field, getattr(instance, field))
+
+        is_professional = final("is_professional")
+        changing_status = "is_professional" in validated_data or "currently_studying" in validated_data
+
+        if changing_status:
+            if not is_professional:
+                status = "student"
+            else:
+                status = "both" if final("currently_studying") else "working"
+            errors = {
+                field: self.REQUIRED_MESSAGES[field]
+                for field in self.STATUS_FIELDS[status] + ["location"]
+                if not (final(field) or "").strip()
+            }
+            if errors:
+                raise serializers.ValidationError(errors)
+            if status == "student":
+                validated_data["currently_studying"] = True
+                # A student's old job would otherwise keep showing on their card.
+                validated_data["company"] = ""
+                validated_data["role"] = ""
+
+        if not is_professional:
+            if validated_data.get("referrals_available"):
+                raise serializers.ValidationError({"referralsAvailable": "Only working members can offer referrals."})
+            if changing_status:
+                validated_data["referrals_available"] = False
+
+    def validate_graduationYear(self, year):
+        this_year = timezone.localdate().year
+        if year is not None and not this_year - 1 <= year <= this_year + 6:
+            raise serializers.ValidationError(f"Pick a year from {this_year - 1} to {this_year + 6}.")
+        return year
+
     def update(self, instance, validated_data):
+        before = {
+            # Only a brand-new profile has neither flag: there's no status yet to switch away from.
+            "first": not instance.is_professional and not instance.currently_studying,
+            "working": instance.is_professional,
+            "studying": not instance.is_professional or instance.currently_studying,
+            "company": instance.company.strip(),
+            "role": instance.role.strip(),
+            "university": instance.university.strip(),
+        }
+        changing_status = "is_professional" in validated_data or "currently_studying" in validated_data
+        job_started_on = validated_data.pop("jobStartedOn", None)
+        graduation_year = validated_data.pop("graduationYear", None)
+        if job_started_on and job_started_on > timezone.localdate():
+            raise serializers.ValidationError({"jobStartedOn": "That date is in the future."})
+
+        self._check_status(instance, validated_data)
+        will_be_student = not validated_data.get("is_professional", instance.is_professional)
+        new_university = (validated_data.get("university", instance.university) or "").strip()
+        university_changed = new_university.lower() != before["university"].lower()
+        if will_be_student and (changing_status or university_changed) and graduation_year is None:
+            raise serializers.ValidationError({"graduationYear": "Add your graduation year."})
         wants_listed = validated_data.get("is_professional")
         if wants_listed:
             company = validated_data.get("company", instance.company)
@@ -179,12 +266,125 @@ class ProfileSerializer(serializers.ModelSerializer):
         for field, value in validated_data.items():
             setattr(instance, field, value)
         if accept_terms and instance.terms_accepted_at is None:
-            from django.utils import timezone
-
             instance.terms_accepted_at = timezone.now()
         instance.refresh_onboarding_complete()
-        instance.save()
+        with transaction.atomic():
+            instance.save()
+            _sync_history(instance, before, changing_status, job_started_on, graduation_year)
         return instance
+
+
+# --- Keeping Work experience and Education in step with status -------------
+#
+# Every step is safe to repeat: switching back and forth reopens the entry it
+# just ended instead of adding another. Nothing is ever deleted.
+
+
+def _sync_history(profile, before, changing_status, job_started_on, graduation_year):
+    now_working = profile.is_professional
+    now_studying = not profile.is_professional or profile.currently_studying
+    company, role = profile.company.strip(), profile.role.strip()
+    university, major = profile.university.strip(), profile.major.strip()
+    company_changed = before["company"].lower() != company.lower()
+    university_changed = before["university"].lower() != university.lower()
+
+    if changing_status or company_changed or university_changed:
+        was_working = before["working"] and not before["first"]
+        was_studying = before["studying"] and not before["first"]
+        switched_job = was_working and now_working and company_changed
+        switched_school = was_studying and now_studying and university_changed
+
+        if was_working and before["company"] and (not now_working or switched_job):
+            _end_job(profile, before["company"], before["role"], None if now_working else job_started_on)
+        if now_working and company and (not was_working or switched_job):
+            _ensure_current_job(profile, company, role)
+        if was_studying and before["university"] and (not now_studying or switched_school):
+            _finish_study(profile, before["university"])
+        if now_studying and university and (not was_studying or switched_school):
+            _ensure_current_study(profile, university, major, graduation_year)
+            return
+
+    # A student updating their graduation year.
+    if graduation_year and not profile.is_professional and university:
+        _ensure_current_study(profile, university, major, graduation_year)
+
+
+def _current_jobs_at(profile, company):
+    return profile.experience.filter(company__iexact=company).filter(
+        Q(end_date__isnull=True) | Q(currently_working=True)
+    )
+
+
+def _ended_this_month(profile, company):
+    today = timezone.localdate()
+    return profile.experience.filter(
+        company__iexact=company, end_date__year=today.year, end_date__month=today.month
+    )
+
+
+def _end_job(profile, company, role, started_on):
+    """The job becomes a past role ending today, added if it isn't there."""
+    current = _current_jobs_at(profile, company)
+    if current.exists():
+        current.update(end_date=timezone.localdate(), currently_working=False)
+    elif not _ended_this_month(profile, company).exists():
+        WorkExperience.objects.create(
+            profile=profile, company=company, job_title=role, start_date=started_on, end_date=timezone.localdate()
+        )
+
+
+def _ensure_current_job(profile, company, role):
+    """A current entry at this company: kept, reopened if it ended this month, or added."""
+    if _current_jobs_at(profile, company).exists():
+        return
+    recent = _ended_this_month(profile, company).first()
+    if recent:
+        recent.end_date = None
+        recent.currently_working = True
+        recent.save(update_fields=["end_date", "currently_working"])
+        return
+    WorkExperience.objects.create(
+        profile=profile,
+        company=company,
+        job_title=role,
+        start_date=timezone.localdate().replace(day=1),
+        currently_working=True,
+    )
+
+
+def _current_study_at(profile, school):
+    # An expected graduation year still counts as studying.
+    return profile.education.filter(school__iexact=school).filter(
+        Q(currently_studying=True) | Q(end_year__gt=timezone.localdate().year)
+    )
+
+
+def _finish_study(profile, school):
+    _current_study_at(profile, school).update(end_year=timezone.localdate().year, currently_studying=False)
+
+
+def _ensure_current_study(profile, school, major, graduation_year):
+    """A current entry at this school: kept (with the new graduation year),
+    reopened if it finished this year, or added."""
+    current = _current_study_at(profile, school)
+    if current.exists():
+        if graduation_year:
+            current.update(end_year=graduation_year, currently_studying=True)
+        return
+    finished = profile.education.filter(
+        school__iexact=school, end_year=timezone.localdate().year, currently_studying=False
+    )
+    if major:
+        finished = finished.filter(field_of_study__iexact=major)
+    entry = finished.first()
+    if entry:
+        entry.currently_studying = True
+        entry.end_year = graduation_year
+        entry.save(update_fields=["currently_studying", "end_year"])
+        return
+    Education.objects.create(
+        profile=profile, school=school, field_of_study=major, end_year=graduation_year, currently_studying=True
+    )
 
 
 class ConnectionRequestSerializer(serializers.ModelSerializer):

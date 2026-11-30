@@ -22,15 +22,15 @@ class AdminLoginFailureAdmin(admin.ModelAdmin):
 
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
-    list_display = ["name", "user", "onboarding_complete", "is_professional", "company", "university", "flagged_for_review", "hidden", "deactivated"]
-    list_filter = ["onboarding_complete", "is_professional", "flagged_for_review", "hidden", "deactivated"]
+    list_display = ["name", "user", "onboarding_complete", "is_professional", "currently_studying", "company", "university", "flagged_for_review", "hidden", "deactivated"]
+    list_filter = ["onboarding_complete", "is_professional", "currently_studying", "flagged_for_review", "hidden", "deactivated"]
     search_fields = ["name", "company", "university", "user__username"]
     ordering = ["-flagged_for_review", "name"]
     fieldsets = [
         (None, {"fields": ["user", "name", "headline", "bio", "skills"]}),
         ("Education", {"fields": ["university", "major"]}),
         ("Professional", {
-            "fields": ["is_professional", "company", "role", "industry", "location"],
+            "fields": ["is_professional", "currently_studying", "company", "role", "industry", "location"],
             "description": "is_professional is self-serve - the member sets it themselves once "
                             "company + role are filled in. No admin review step; see flagged_for_review "
                             "below for the reactive alternative.",

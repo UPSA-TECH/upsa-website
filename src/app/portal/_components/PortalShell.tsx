@@ -2,13 +2,14 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Home, Compass, Inbox, Users, MessageSquare, Search, UserX } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useClerk } from '@clerk/nextjs';
+import { Home, Compass, Inbox, Users, MessageSquare, UserX, LogOut } from 'lucide-react';
 import { usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
-import Avatar from './Avatar';
 import BrandMark from './BrandMark';
 import BugReportWidget from './BugReportWidget';
+import MemberSearch from './MemberSearch';
 import NotificationsBell from './NotificationsBell';
 import { useToast } from './Toast';
 
@@ -20,40 +21,14 @@ const TABS = [
   { href: '/portal/messages', label: 'Messages', icon: MessageSquare, count: 'messages' as const },
 ];
 
-// Searching from anywhere lands on Discover with the term in the URL, which
-// is where Discover reads it from.
-function TopbarSearch() {
+function LogoutButton() {
+  const { signOut } = useClerk();
   const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const urlTerm = pathname === '/portal/discover' ? params.get('search') ?? '' : '';
-  const [term, setTerm] = useState(urlTerm);
-  const [seenUrlTerm, setSeenUrlTerm] = useState(urlTerm);
-  if (urlTerm !== seenUrlTerm) {
-    setSeenUrlTerm(urlTerm);
-    setTerm(urlTerm);
-  }
-
   return (
-    <form
-      className="topbar-search"
-      role="search"
-      onSubmit={e => {
-        e.preventDefault();
-        const q = term.trim();
-        router.push(q ? `/portal/discover?search=${encodeURIComponent(q)}` : '/portal/discover');
-      }}
-    >
-      <Search size={15} aria-hidden="true" />
-      <input
-        type="search"
-        aria-label="Search members"
-        placeholder="Search members"
-        value={term}
-        onChange={e => setTerm(e.target.value)}
-        maxLength={80}
-      />
-    </form>
+    <button type="button" className="topbar-logout" aria-label="Log out" onClick={() => signOut(() => router.push('/portal'))}>
+      <LogOut size={18} aria-hidden="true" />
+      <span className="topbar-logout-label">Log out</span>
+    </button>
   );
 }
 
@@ -121,12 +96,10 @@ export default function PortalShell({ children }: { children: React.ReactNode })
           </nav>
           <div className="topbar-right">
             <Suspense fallback={null}>
-              <TopbarSearch />
+              <MemberSearch className="topbar-search" />
             </Suspense>
             <NotificationsBell />
-            <span className="topbar-me">
-              <Avatar name={currentUser.name} imageUrl={currentUser.avatarUrl} size={40} href="/portal/profile" />
-            </span>
+            <LogoutButton />
           </div>
         </div>
       </header>

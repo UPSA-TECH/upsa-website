@@ -39,3 +39,32 @@ export function roleLine(m: Pick<Member, 'role' | 'company' | 'major' | 'univers
   if (m.major && m.university) return `${m.major} at ${m.university}`;
   return m.role || m.company || m.major || m.university || m.headline;
 }
+
+export type MemberStatus = 'student' | 'working' | 'both';
+
+export function memberStatus(m: Pick<Member, 'isProfessional' | 'currentlyStudying'>): MemberStatus {
+  if (!m.isProfessional) return 'student';
+  return m.currentlyStudying ? 'both' : 'working';
+}
+
+export type ContextLine = { kind: 'work' | 'student'; text: string };
+
+/** "Works at Google" and/or "Student at UIC", depending on the member's status. */
+export function contextLines(
+  m: Pick<Member, 'isProfessional' | 'currentlyStudying' | 'company' | 'university' | 'major'>
+): ContextLine[] {
+  const company = m.company?.trim();
+  const university = m.university?.trim();
+  const major = m.major?.trim();
+  const status = memberStatus(m);
+  const lines: ContextLine[] = [];
+  if (status !== 'student' && company) lines.push({ kind: 'work', text: `Works at ${company}` });
+  if (status === 'both' && university) {
+    lines.push({ kind: 'student', text: major ? `Studying ${major} at ${university}` : `Studying at ${university}` });
+  }
+  if (status === 'student' && university) lines.push({ kind: 'student', text: `Student at ${university}` });
+  return lines;
+}
+
+export const mutualLabel = (count: number) =>
+  count > 0 ? `${count} mutual connection${count === 1 ? '' : 's'}` : '';
