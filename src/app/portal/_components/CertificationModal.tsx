@@ -5,14 +5,16 @@ import type { Certification } from '../_lib/types';
 import { usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
 import { useToast } from './Toast';
+import { MonthYearPicker } from './DatePickers';
+import { currentMonth, keepDay, toMonth } from '../_lib/dates';
 
 export default function CertificationModal({ existing, onClose }: { existing: Certification | null; onClose: () => void }) {
   const { addCertification, updateCertification } = usePortalData();
   const toast = useToast();
   const [name, setName] = useState(existing?.name ?? '');
   const [issuingOrganization, setIssuingOrganization] = useState(existing?.issuingOrganization ?? '');
-  const [issueDate, setIssueDate] = useState(existing?.issueDate ?? '');
-  const [expirationDate, setExpirationDate] = useState(existing?.expirationDate ?? '');
+  const [issueMonth, setIssueMonth] = useState(toMonth(existing?.issueDate));
+  const [expirationMonth, setExpirationMonth] = useState(toMonth(existing?.expirationDate));
   const [credentialUrl, setCredentialUrl] = useState(existing?.credentialUrl ?? '');
   const [saving, setSaving] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -33,8 +35,8 @@ export default function CertificationModal({ existing, onClose }: { existing: Ce
     const fields = {
       name: name.trim(),
       issuingOrganization: issuingOrganization.trim(),
-      issueDate: issueDate || undefined,
-      expirationDate: expirationDate || undefined,
+      issueDate: issueMonth ? keepDay(issueMonth, existing?.issueDate) : undefined,
+      expirationDate: expirationMonth ? keepDay(expirationMonth, existing?.expirationDate) : undefined,
       credentialUrl: credentialUrl.trim(),
     };
     try {
@@ -68,11 +70,20 @@ export default function CertificationModal({ existing, onClose }: { existing: Ce
           <div className="field-row">
             <div className="field">
               <label htmlFor="cert-issue">Issue date <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="cert-issue" type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} />
+              <MonthYearPicker
+                id="cert-issue"
+                value={issueMonth}
+                onChange={month => {
+                  setIssueMonth(month);
+                  if (month && expirationMonth && expirationMonth < month) setExpirationMonth('');
+                }}
+                max={currentMonth()}
+                clearable
+              />
             </div>
             <div className="field">
               <label htmlFor="cert-exp">Expiration date <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="cert-exp" type="date" value={expirationDate} onChange={e => setExpirationDate(e.target.value)} />
+              <MonthYearPicker id="cert-exp" value={expirationMonth} onChange={setExpirationMonth} min={issueMonth || undefined} clearable />
             </div>
           </div>
           <div className="field">

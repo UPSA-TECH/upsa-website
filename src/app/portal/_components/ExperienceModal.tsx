@@ -5,6 +5,8 @@ import type { WorkExperience } from '../_lib/types';
 import { usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
 import { useToast } from './Toast';
+import { MonthYearPicker } from './DatePickers';
+import { currentMonth, keepDay, toMonth } from '../_lib/dates';
 
 const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Internship', 'Contract', 'Freelance', 'Self-employed'];
 
@@ -14,8 +16,8 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
   const [jobTitle, setJobTitle] = useState(existing?.jobTitle ?? '');
   const [company, setCompany] = useState(existing?.company ?? '');
   const [employmentType, setEmploymentType] = useState(existing?.employmentType ?? '');
-  const [startDate, setStartDate] = useState(existing?.startDate ?? '');
-  const [endDate, setEndDate] = useState(existing?.endDate ?? '');
+  const [startMonth, setStartMonth] = useState(toMonth(existing?.startDate));
+  const [endMonth, setEndMonth] = useState(toMonth(existing?.endDate));
   const [currentlyWorking, setCurrentlyWorking] = useState(existing?.currentlyWorking ?? false);
   const [description, setDescription] = useState(existing?.description ?? '');
   const [saving, setSaving] = useState(false);
@@ -32,14 +34,14 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!jobTitle.trim() || !company.trim() || !startDate || saving) return;
+    if (!jobTitle.trim() || !company.trim() || !startMonth || saving) return;
     setSaving(true);
     const fields = {
       jobTitle: jobTitle.trim(),
       company: company.trim(),
       employmentType,
-      startDate,
-      endDate: currentlyWorking ? undefined : endDate || undefined,
+      startDate: keepDay(startMonth, existing?.startDate),
+      endDate: currentlyWorking || !endMonth ? undefined : keepDay(endMonth, existing?.endDate),
       currentlyWorking,
       description: description.trim(),
     };
@@ -83,11 +85,28 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
           <div className="field-row">
             <div className="field">
               <label htmlFor="exp-start">Start date</label>
-              <input id="exp-start" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required />
+              <MonthYearPicker
+                id="exp-start"
+                value={startMonth}
+                onChange={month => {
+                  setStartMonth(month);
+                  if (endMonth && month > endMonth) setEndMonth('');
+                }}
+                max={currentMonth()}
+              />
             </div>
             <div className="field">
               <label htmlFor="exp-end">End date <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="exp-end" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} disabled={currentlyWorking} min={startDate || undefined} />
+              <MonthYearPicker
+                id="exp-end"
+                value={currentlyWorking ? '' : endMonth}
+                onChange={setEndMonth}
+                min={startMonth || undefined}
+                max={currentMonth()}
+                disabled={currentlyWorking}
+                placeholder={currentlyWorking ? 'Present' : 'Choose month'}
+                clearable
+              />
             </div>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, cursor: 'pointer' }}>
@@ -101,7 +120,7 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
 
           <div className="modal-actions">
             <button type="button" className="btn-outline btn-quiet" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-outline" disabled={!jobTitle.trim() || !company.trim() || !startDate || saving}>
+            <button type="submit" className="btn-outline" disabled={!jobTitle.trim() || !company.trim() || !startMonth || saving}>
               {saving ? 'Saving…' : existing ? 'Save changes' : 'Add'}
             </button>
           </div>

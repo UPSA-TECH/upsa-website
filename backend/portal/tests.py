@@ -2574,6 +2574,70 @@ class ProfileStatusTests(APITestCase):
         self.patch({**self.WORKING, "university": "Rice"})
         self.assertEqual([(e.id, e.end_year, e.currently_studying) for e in self.schools()], before)
 
+
+def _utc(*args):
+    from datetime import datetime, timezone as dt_timezone
+
+    return datetime(*args, tzinfo=dt_timezone.utc)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class DateLimitTests(APITestCase):
+    """The server runs on UTC; members don't. A month or year that has already
+    started for the member must be accepted even if it hasn't in UTC."""
+
+    def setUp(self):
+        self.user = User.objects.create(username="clerk:dates")
+        self.client.force_authenticate(user=self.user)
+
+    def at(self, moment):
+        return mock.patch("django.utils.timezone.now", return_value=moment)
+
+    def patch(self, payload):
+        return self.client.patch(reverse("my-profile"), payload, format="json")
+
+    def test_this_month_already_started_somewhere_is_not_the_future(self):
+        # 21:00 UTC on Nov 30 is already Dec 1 in Pakistan.
+        with self.at(_utc(2026, 11, 30, 21, 0)):
+            self.patch(ProfileStatusTests.WORKING)
+            WorkExperience.objects.filter(profile__user=self.user).delete()
+            too_far = self.patch({**ProfileStatusTests.STUDENT, "graduationYear": 2027, "studyStartYear": 2024, "jobStartedOn": "2027-01-01"})
+            self.assertEqual(too_far.status_code, 400)
+            self.assertIn("jobStartedOn", too_far.data)
+            res = self.patch({**ProfileStatusTests.STUDENT, "graduationYear": 2027, "studyStartYear": 2024, "jobStartedOn": "2026-12-01"})
+            self.assertEqual(res.status_code, 200, res.data)
+
+    def test_experience_starts_cant_be_in_the_future(self):
+        with self.at(_utc(2026, 11, 30, 21, 0)):
+            ok = self.client.post(reverse("experience-list"), {"jobTitle": "SWE", "company": "Acme", "startDate": "2026-12-01"}, format="json")
+            self.assertEqual(ok.status_code, 201, ok.data)
+            res = self.client.post(reverse("experience-list"), {"jobTitle": "SWE", "company": "Initech", "startDate": "2027-01-01"}, format="json")
+            self.assertEqual(res.status_code, 400)
+            self.assertIn("startDate", res.data)
+
+    def test_graduation_year_range_follows_the_members_new_year(self):
+        # 20:00 UTC on Dec 31 is already Jan 1 east of UTC.
+        with self.at(_utc(2026, 12, 31, 20, 0)):
+            for year, ok in ((2025, True), (2024, False), (2033, True), (2034, False)):
+                with self.subTest(year=year):
+                    Profile.objects.filter(user=self.user).delete()
+                    res = self.patch({**ProfileStatusTests.STUDENT, "graduationYear": year, "studyStartYear": 2023})
+                    self.assertEqual(res.status_code, 200 if ok else 400, res.data)
+
+    def test_education_can_start_next_year_once_it_is_next_year_somewhere(self):
+        with self.at(_utc(2026, 12, 31, 20, 0)):
+            ok = self.client.post(reverse("education-list"), {"school": "UCF", "startYear": 2028}, format="json")
+            self.assertEqual(ok.status_code, 201, ok.data)
+            res = self.client.post(reverse("education-list"), {"school": "UCF", "startYear": 2029}, format="json")
+            self.assertEqual(res.status_code, 400)
+
+    def test_months_are_stored_as_dates_as_before(self):
+        res = self.client.post(reverse("experience-list"), {"jobTitle": "SWE", "company": "Acme", "startDate": "2024-06-01"}, format="json")
+        self.assertEqual(res.data["startDate"], "2024-06-01")
+        # A specific day still round-trips unchanged.
+        res = self.client.post(reverse("experience-list"), {"jobTitle": "PM", "company": "Acme", "startDate": "2023-08-30"}, format="json")
+        self.assertEqual(res.data["startDate"], "2023-08-30")
+
 class StatusMigrationTests(APITestCase):
     def test_existing_non_professionals_become_students_without_referrals(self):
         import importlib

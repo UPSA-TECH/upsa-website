@@ -8,6 +8,7 @@ import { usePortalData } from '../../../_lib/PortalDataProvider';
 import { useChatWidget } from '../../../_lib/ChatWidgetProvider';
 import { ApiError } from '../../../_lib/api';
 import { mutualLabel, relationshipWith, roleLine } from '../../../_lib/relationship';
+import { formatMonth, monthRange } from '../../../_lib/dates';
 import Avatar from '../../../_components/Avatar';
 import StatusPill from '../../../_components/StatusPill';
 import { ContextLines, OpenToLines } from '../../../_components/Pills';
@@ -215,7 +216,7 @@ export default function ProfessionalDetail({ id }: { id: string }) {
                   <div>
                     <strong>{exp.jobTitle}</strong>
                     <div className="sub">{exp.company}{exp.employmentType ? ` · ${exp.employmentType}` : ''}</div>
-                    <div className="sub">{exp.startDate ?? ''}{exp.startDate || exp.endDate ? ' - ' : ''}{exp.currentlyWorking ? 'Present' : exp.endDate ?? ''}</div>
+                    <div className="sub">{monthRange(exp.startDate, exp.endDate, exp.currentlyWorking)}</div>
                     {exp.description && <p style={{ marginTop: 6, fontSize: 13 }}>{exp.description}</p>}
                   </div>
                 </div>
@@ -250,7 +251,7 @@ export default function ProfessionalDetail({ id }: { id: string }) {
                   <div>
                     <strong>{cert.name}</strong>
                     {cert.issuingOrganization && <div className="sub">{cert.issuingOrganization}</div>}
-                    {cert.issueDate && <div className="sub">Issued {cert.issueDate}{cert.expirationDate ? ` · Expires ${cert.expirationDate}` : ''}</div>}
+                    {cert.issueDate && <div className="sub">Issued {formatMonth(cert.issueDate)}{cert.expirationDate ? ` · Expires ${formatMonth(cert.expirationDate)}` : ''}</div>}
                     {cert.credentialUrl && <a href={cert.credentialUrl} target="_blank" rel="noopener noreferrer" className="text-link">View credential</a>}
                   </div>
                 </div>

@@ -5,6 +5,8 @@ import type { Education } from '../_lib/types';
 import { usePortalData } from '../_lib/PortalDataProvider';
 import { ApiError } from '../_lib/api';
 import { useToast } from './Toast';
+import { YearPicker } from './DatePickers';
+import { thisYear } from '../_lib/dates';
 
 export default function EducationModal({ existing, onClose }: { existing: Education | null; onClose: () => void }) {
   const { addEducation, updateEducation } = usePortalData();
@@ -77,11 +79,34 @@ export default function EducationModal({ existing, onClose }: { existing: Educat
           <div className="field-row">
             <div className="field">
               <label htmlFor="edu-start">Start year</label>
-              <input id="edu-start" type="number" inputMode="numeric" min={1950} max={new Date().getFullYear() + 1} value={startYear} onChange={e => setStartYear(e.target.value)} required placeholder="2020" />
+              <YearPicker
+                id="edu-start"
+                value={startYear}
+                onChange={year => {
+                  setStartYear(year);
+                  if (endYear && Number(endYear) < Number(year)) setEndYear('');
+                }}
+                min={1950}
+                max={thisYear() + 1}
+              />
             </div>
             <div className="field">
-              <label htmlFor="edu-end">End year <span className="hint" style={{ fontWeight: 400 }}>(or expected, optional)</span></label>
-              <input id="edu-end" type="number" inputMode="numeric" min={startYear || undefined} value={endYear} onChange={e => setEndYear(e.target.value)} placeholder="2024" />
+              <label htmlFor="edu-end">
+                End year{' '}
+                <span className="hint" style={{ fontWeight: 400 }}>({currentlyStudying ? 'expected' : 'optional'})</span>
+              </label>
+              {/* While studying, this is the expected graduation year (set from the
+                  graduation year in Edit profile), so it's kept, just not editable here. */}
+              <YearPicker
+                id="edu-end"
+                value={endYear}
+                onChange={setEndYear}
+                min={startYear ? Number(startYear) : 1950}
+                max={thisYear() + 6}
+                disabled={currentlyStudying}
+                placeholder={currentlyStudying ? 'Present' : 'Choose year'}
+                clearable
+              />
             </div>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, cursor: 'pointer' }}>

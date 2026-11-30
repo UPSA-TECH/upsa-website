@@ -47,6 +47,10 @@ Confirmations use `ConfirmModal`, the portal's own modal, not the browser's conf
 
 Sections stack in one full-width column: About, Experience, Education, Licenses & certifications, Skills, then Discoverability (own profile only). No side-by-side boxes.
 
+## Dates
+
+Months and years are never typed. Use `MonthYearPicker` (shows "Nov 2026", stores "YYYY-MM", saved as the 1st of the month) or `YearPicker` from `_components/DatePickers.tsx`. Both open a small pop-up: a year (or a page of 12 years) with arrows, and a 3×4 grid. Values outside the allowed range are greyed out, the selected one is green, the current one has a light outline. "Currently working/studying" disables the end. Format dates for display with `_lib/dates.ts` (never `new Date("YYYY-MM-DD")`, which shifts a day in the Americas).
+
 ## Mobile
 
 - One column under 900px.

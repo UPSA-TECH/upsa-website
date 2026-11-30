@@ -1,8 +1,11 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { BriefcaseBusiness, GraduationCap, Layers } from 'lucide-react';
 import type { Education, Member, WorkExperience } from '../_lib/types';
 import { memberStatus, type MemberStatus } from '../_lib/relationship';
+import { currentMonth, thisYear, toMonth } from '../_lib/dates';
+import { MonthYearPicker, YearPicker } from './DatePickers';
 
 export type StatusValues = {
   status: MemberStatus;
@@ -26,12 +29,6 @@ const CHOICES: { value: MemberStatus; label: string; Icon: typeof GraduationCap 
 
 const MIN_START_YEAR = 1950;
 const same = (a: string | undefined, b: string | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
-const thisYear = () => new Date().getFullYear();
-
-function currentMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-}
 
 /** The education entry the graduation year lives on: the current one for their university. */
 export function graduationEntry(education: Education[], university: string): Education | undefined {
@@ -39,35 +36,33 @@ export function graduationEntry(education: Education[], university: string): Edu
   return education.find(e => same(e.school, university) && (e.currentlyStudying || (e.endYear ?? 0) > thisYear()));
 }
 
+
 /** The years a graduation year may be: last year up to six years ahead, as on the server. */
 export function graduationYearRange() {
   return { min: thisYear() - 1, max: thisYear() + 6 };
 }
 
 const isCurrentJob = (job: WorkExperience) => job.currentlyWorking || !job.endDate;
-const endedThisMonth = (job: WorkExperience) => Boolean(job.endDate?.startsWith(currentMonth()));
 
 /** Their current experience entry at this company, if there is one. */
 export function currentJobAt(member: Member, company: string): WorkExperience | undefined {
   return company.trim() ? member.experience.find(job => isCurrentJob(job) && same(job.company, company)) : undefined;
 }
 
-// Mirrors the server (serializers._sync_history): a switch keeps, ends or
-// reopens entries it already has, and only adds one, which then needs a start
-// date, when there's nothing to reuse.
+// Mirrors the server (serializers._sync_history): a switch keeps or ends the
+// current entry, and adds or reopens one when there isn't a current one. The
+// form asks for a start date whenever there's no current entry, pre-filled
+// from an earlier entry at the same place. Asking only when the server will
+// add one would depend on "this month" on both clocks agreeing, which they
+// don't around midnight on the 1st.
 function history(member: Member, v: StatusValues) {
   const first = !member.isProfessional && !member.currentlyStudying;
   const wasWorking = !first && member.isProfessional;
   const wasStudying = !first && (!member.isProfessional || member.currentlyStudying);
   const nowWorking = v.status !== 'student';
   const nowStudying = v.status !== 'working';
-  const hasJobAt = (company: string) =>
-    member.experience.some(job => same(job.company, company) && (isCurrentJob(job) || endedThisMonth(job)));
-  const hasStudyAt = (school: string) =>
-    Boolean(graduationEntry(member.education, school)) ||
-    member.education.some(
-      e => same(e.school, school) && !e.currentlyStudying && e.endYear === thisYear() && (!v.major.trim() || same(e.fieldOfStudy, v.major))
-    );
+  const jobsAt = (company: string) => member.experience.filter(job => same(job.company, company));
+  const schoolsAt = (school: string) => member.education.filter(e => same(e.school, school));
 
   const movesJob = wasWorking && !nowWorking && Boolean(member.company?.trim());
   const switchedJob = wasWorking && nowWorking && !same(member.company, v.company);
@@ -77,11 +72,21 @@ function history(member: Member, v: StatusValues) {
   const startsStudy =
     nowStudying && Boolean(v.university.trim()) && (!wasStudying || switchedSchool || v.status === 'student');
 
+  const jobCompany = movesJob ? member.company ?? '' : startsJob ? v.company : '';
+  const jobStartFor = jobCompany && !jobsAt(jobCompany).some(isCurrentJob) ? jobCompany : null;
+  const studyStartFor = startsStudy && !graduationEntry(member.education, v.university) ? v.university : null;
+
+  const earlierJob = jobStartFor === null ? '' : jobsAt(jobStartFor).map(job => toMonth(job.startDate)).sort().pop() ?? '';
+  const earlierStudy = studyStartFor === null ? 0 : Math.max(0, ...schoolsAt(studyStartFor).map(e => e.startYear ?? 0));
+
   return {
     movesJob,
-    // The company whose start date saving needs, or null.
-    jobStartFor: movesJob && !hasJobAt(member.company ?? '') ? member.company ?? '' : startsJob && !hasJobAt(v.company) ? v.company : null,
-    studyStartFor: startsStudy && !hasStudyAt(v.university) ? v.university : null,
+    // The company / school whose start date saving needs, or null.
+    jobStartFor,
+    studyStartFor,
+    // What's picked, or else the start of an earlier entry at the same place.
+    jobStart: v.jobStartMonth || earlierJob,
+    studyStart: v.studyStartYear || (earlierStudy ? String(earlierStudy) : ''),
   };
 }
 
@@ -125,14 +130,14 @@ export function validateStatus(v: StatusValues, member: Member): string | null {
     if (!v.gradYear.trim() || !Number.isInteger(year)) return 'Add your graduation year.';
     if (year < min || year > max) return `Graduation year must be from ${min} to ${max}.`;
   }
-  const { jobStartFor, studyStartFor } = history(member, v);
+  const { jobStartFor, studyStartFor, jobStart, studyStart } = history(member, v);
   if (jobStartFor !== null) {
-    if (!v.jobStartMonth) return `Add when you started at ${jobStartFor.trim()}.`;
-    if (v.jobStartMonth > currentMonth()) return 'Your start date can’t be in the future.';
+    if (!jobStart) return `Add when you started at ${jobStartFor.trim()}.`;
+    if (jobStart > currentMonth()) return 'Your start date can’t be in the future.';
   }
   if (studyStartFor !== null) {
-    const start = Number(v.studyStartYear);
-    if (!v.studyStartYear.trim() || !Number.isInteger(start)) return `Add the year you started at ${studyStartFor.trim()}.`;
+    const start = Number(studyStart);
+    if (!studyStart || !Number.isInteger(start)) return `Add the year you started at ${studyStartFor.trim()}.`;
     if (start < MIN_START_YEAR || start > thisYear() + 1) return 'Check the year you started.';
     if (v.status === 'student' && Number(v.gradYear) < start) return 'Graduation can’t be before you started.';
   }
@@ -141,10 +146,10 @@ export function validateStatus(v: StatusValues, member: Member): string | null {
 
 /** Profile fields to send for the chosen status. */
 export function statusPayload(v: StatusValues, member: Member) {
-  const { jobStartFor, studyStartFor } = history(member, v);
+  const { jobStartFor, studyStartFor, jobStart, studyStart } = history(member, v);
   const dates = {
-    ...(jobStartFor !== null ? { jobStartedOn: `${v.jobStartMonth}-01` } : {}),
-    ...(studyStartFor !== null ? { studyStartYear: Number(v.studyStartYear) } : {}),
+    ...(jobStartFor !== null ? { jobStartedOn: `${jobStart}-01` } : {}),
+    ...(studyStartFor !== null ? { studyStartYear: Number(studyStart) } : {}),
   };
   if (v.status === 'student') {
     return {
@@ -186,31 +191,29 @@ export default function StatusFields({
   values: StatusValues;
   onChange: (patch: Partial<StatusValues>) => void;
 }) {
-  const { movesJob: moving, jobStartFor, studyStartFor } = history(member, values);
+  const { movesJob: moving, jobStartFor, studyStartFor, jobStart, studyStart } = history(member, values);
   const id = (name: string) => `${idPrefix}-${name}`;
   const field = (
     name: keyof StatusValues,
     label: string,
     placeholder: string,
-    extra?: { hint?: string; type?: string; min?: number; max?: number | string }
+    extra?: { hint?: string }
   ) => (
     <div className="field">
       <label htmlFor={id(name)}>
         {label}
         {extra?.hint && <span className="hint" style={{ fontWeight: 400 }}> ({extra.hint})</span>}
       </label>
-      <input
-        id={id(name)}
-        type={extra?.type ?? 'text'}
-        inputMode={extra?.type === 'number' ? 'numeric' : undefined}
-        min={extra?.min}
-        max={extra?.max}
-        value={values[name]}
-        onChange={e => onChange({ [name]: e.target.value })}
-        placeholder={placeholder}
-      />
+      <input id={id(name)} value={values[name]} onChange={e => onChange({ [name]: e.target.value })} placeholder={placeholder} />
     </div>
   );
+  const picker = (name: string, label: string, control: ReactNode) => (
+    <div className="field">
+      <label htmlFor={id(name)}>{label}</label>
+      {control}
+    </div>
+  );
+  const grad = graduationYearRange();
 
   const job = (
     <>
@@ -221,15 +224,38 @@ export default function StatusFields({
       {field('industry', 'Industry', 'e.g. Technology', { hint: 'optional' })}
     </>
   );
-  const jobStart =
-    jobStartFor !== null && field('jobStartMonth', `When did you start at ${jobStartFor.trim()}?`, '', { type: 'month', max: currentMonth() });
-  const studyStart =
+  const jobStartField =
+    jobStartFor !== null &&
+    picker(
+      'job-start',
+      `When did you start at ${jobStartFor.trim()}?`,
+      <MonthYearPicker id={id('job-start')} value={jobStart} onChange={month => onChange({ jobStartMonth: month })} max={currentMonth()} />
+    );
+  const studyStartField =
     studyStartFor !== null &&
-    field('studyStartYear', `What year did you start at ${studyStartFor.trim()}?`, `${thisYear() - 2}`, {
-      type: 'number',
-      min: MIN_START_YEAR,
-      max: thisYear() + 1,
-    });
+    picker(
+      'study-start',
+      `What year did you start at ${studyStartFor.trim()}?`,
+      <YearPicker
+        id={id('study-start')}
+        value={studyStart}
+        onChange={year => onChange({ studyStartYear: year })}
+        min={MIN_START_YEAR}
+        // A student can't have started after they graduate.
+        max={values.status === 'student' && values.gradYear ? Math.min(thisYear() + 1, Number(values.gradYear)) : thisYear() + 1}
+      />
+    );
+  const gradField = picker(
+    'grad-year',
+    'Graduation year',
+    <YearPicker
+      id={id('grad-year')}
+      value={values.gradYear}
+      onChange={year => onChange({ gradYear: year })}
+      min={studyStartFor !== null && studyStart ? Math.max(grad.min, Number(studyStart)) : grad.min}
+      max={grad.max}
+    />
+  );
 
   return (
     <>
@@ -260,17 +286,17 @@ export default function StatusFields({
             {field('major', 'Major', 'e.g. Computer Science')}
           </div>
           <div className="field-row">
-            {studyStart}
-            {field('gradYear', 'Graduation year', `${graduationYearRange().min + 2}`, { type: 'number', ...graduationYearRange() })}
+            {studyStartField}
+            {gradField}
           </div>
-          {jobStart}
+          {jobStartField}
         </>
       )}
 
       {values.status === 'working' && (
         <>
           {job}
-          {jobStart}
+          {jobStartField}
           {field('university', 'University', 'e.g. UCF', { hint: 'alma mater, optional' })}
         </>
       )}
@@ -278,12 +304,12 @@ export default function StatusFields({
       {values.status === 'both' && (
         <>
           {job}
-          {jobStart}
+          {jobStartField}
           <div className="field-row">
             {field('university', 'University', 'e.g. UCF')}
             {field('major', 'Degree / major', 'e.g. MBA')}
           </div>
-          {studyStart}
+          {studyStartField}
         </>
       )}
     </>

@@ -599,6 +599,37 @@ a.chat-popup-head-name:hover { text-decoration: underline; }
 .field input:hover, .field select:hover, .field textarea:hover { border-color: #C9C8C3; }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--moss); outline: none; box-shadow: 0 0 0 3px var(--moss-soft); }
 .field textarea { resize: vertical; min-height: 90px; line-height: 1.5; }
+
+/* Month and year pickers: a field like the inputs above, opening a small grid. */
+.picker-field {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 40px; padding: 0 12px;
+  font: inherit; font-size: 14px; text-align: left; color: var(--ink); background: #fff; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: 8px; transition: border-color .15s, box-shadow .15s;
+}
+.picker-field svg { flex: none; color: var(--ink-3); }
+.picker-field.empty span { color: var(--ink-3); }
+.picker-field:hover:not(:disabled) { border-color: #C9C8C3; }
+.picker-field:focus-visible, .picker-field[aria-expanded="true"] { border-color: var(--moss); outline: none; box-shadow: 0 0 0 3px var(--moss-soft); }
+.picker-field:disabled { background: var(--paper); color: var(--ink-3); cursor: not-allowed; }
+.picker-pop {
+  position: fixed; top: 0; left: 0; z-index: 190; width: min(288px, calc(100vw - 16px)); padding: 12px;
+  background: #fff; border: 1px solid var(--rule); border-radius: 12px; box-shadow: var(--shadow-pop);
+}
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.picker-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.picker-nav { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--ink-2); }
+.picker-nav:hover:not(:disabled) { background: var(--paper); }
+.picker-nav:disabled { opacity: .3; cursor: not-allowed; }
+.picker-nav:focus-visible, .picker-cell:focus-visible, .picker-clear:focus-visible { outline: 2px solid var(--moss); outline-offset: 2px; }
+.picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.picker-cell { height: 40px; border-radius: 8px; border: 1px solid transparent; font-size: 14px; color: var(--ink); background: #fff; }
+.picker-cell:hover:not(:disabled):not(.selected) { background: var(--moss-soft); color: var(--moss); }
+.picker-cell.marked:not(.selected) { border-color: var(--rule); }
+.picker-cell.selected { background: var(--moss); border-color: var(--moss); color: #fff; font-weight: 600; }
+.picker-cell:disabled { color: #BDBCB8; cursor: not-allowed; }
+.picker-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
+.picker-clear { padding: 6px 8px; font-size: 13px; font-weight: 600; color: var(--ink-3); border-radius: 6px; }
+.picker-clear:hover { color: var(--moss); }
 .field .hint, .hint { font-size: 12px; color: var(--ink-3); }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .type-choice-field { border: none; padding: 0; margin: 0 0 16px; }
@@ -769,6 +800,8 @@ a.chat-popup-head-name:hover { text-decoration: underline; }
   .filter-toggle, .type-choice { height: 44px; border-radius: 22px; }
   .kind-choice .type-choice { height: 44px; }
   .open-to-switch { min-height: 44px; }
+  .picker-field, .picker-cell, .picker-nav { height: 44px; }
+  .picker-nav { width: 44px; }
   .filter-input { height: 44px; border-radius: 22px; flex-basis: 100%; }
   .side-menu a, .side-menu button { min-height: 44px; }
   .tabs button { min-height: 44px; }

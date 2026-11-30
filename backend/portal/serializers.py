@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -30,6 +32,18 @@ MAX_SKILL_LENGTH = 50
 # Earliest start year accepted on an education entry.
 MIN_START_YEAR = 1950
 
+
+# The server runs on UTC, but a member's "today" can be up to 14 hours ahead
+# of it or 12 behind. Limits like "not in the future" use the furthest date
+# that's already today somewhere, so picking the current month or year is
+# never refused just because it hasn't reached UTC yet.
+def latest_today():
+    return (timezone.now() + timedelta(hours=14)).date()
+
+
+def earliest_today():
+    return (timezone.now() - timedelta(hours=12)).date()
+
 MAX_AVATAR_SIZE = 20 * 1024 * 1024
 ALLOWED_AVATAR_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -53,7 +67,7 @@ class EducationSerializer(serializers.ModelSerializer):
         fields = ["id", "school", "degree", "fieldOfStudy", "startYear", "endYear", "currentlyStudying"]
 
     def validate_startYear(self, year):
-        if year > timezone.localdate().year + 1:
+        if year > latest_today().year + 1:
             raise serializers.ValidationError("That's too far ahead.")
         return year
 
@@ -76,6 +90,11 @@ class WorkExperienceSerializer(serializers.ModelSerializer):
         model = WorkExperience
         fields = ["id", "jobTitle", "company", "employmentType", "startDate", "endDate", "currentlyWorking", "description"]
         extra_kwargs = {"description": {"max_length": MAX_DESCRIPTION_LENGTH}}
+
+    def validate_startDate(self, start):
+        if start > latest_today():
+            raise serializers.ValidationError("Your start date can't be in the future.")
+        return start
 
     def validate(self, attrs):
         start = attrs.get("start_date", getattr(self.instance, "start_date", None))
@@ -253,9 +272,9 @@ class ProfileSerializer(serializers.ModelSerializer):
                 validated_data["referrals_available"] = False
 
     def validate_graduationYear(self, year):
-        this_year = timezone.localdate().year
-        if year is not None and not this_year - 1 <= year <= this_year + 6:
-            raise serializers.ValidationError(f"Pick a year from {this_year - 1} to {this_year + 6}.")
+        lowest, highest = earliest_today().year - 1, latest_today().year + 6
+        if year is not None and not lowest <= year <= highest:
+            raise serializers.ValidationError(f"Pick a year from {lowest} to {highest}.")
         return year
 
     def update(self, instance, validated_data):
@@ -272,11 +291,11 @@ class ProfileSerializer(serializers.ModelSerializer):
         job_started_on = validated_data.pop("jobStartedOn", None)
         graduation_year = validated_data.pop("graduationYear", None)
         study_start_year = validated_data.pop("studyStartYear", None)
-        if study_start_year and study_start_year > timezone.localdate().year + 1:
+        if study_start_year and study_start_year > latest_today().year + 1:
             raise serializers.ValidationError({"studyStartYear": "That's too far ahead."})
         if study_start_year and graduation_year and graduation_year < study_start_year:
             raise serializers.ValidationError({"graduationYear": "Graduation can't be before you started."})
-        if job_started_on and job_started_on > timezone.localdate():
+        if job_started_on and job_started_on > latest_today():
             raise serializers.ValidationError({"jobStartedOn": "That date is in the future."})
 
         self._check_status(instance, validated_data)
