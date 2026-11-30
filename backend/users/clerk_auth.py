@@ -25,7 +25,7 @@ MISSING_AZP_LOG_EVERY_SECONDS = 24 * 60 * 60
 
 
 def _log_missing_azp(clerk_user_id):
-    # The portal polls every 30 seconds, so logging every request would bury
+    # The portal polls every few seconds, so logging every request would bury
     # everything else - once per user per day is enough to see who's affected.
     if cache.add(f"clerk-missing-azp:{clerk_user_id}", True, MISSING_AZP_LOG_EVERY_SECONDS):
         logger.warning(

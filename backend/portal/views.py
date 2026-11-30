@@ -3,7 +3,7 @@ import uuid
 from datetime import timedelta
 
 from django.core.files.base import ContentFile
-from django.db.models import Max, Q
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.http import FileResponse, Http404, JsonResponse
@@ -704,23 +704,53 @@ def mark_connection_read(request, pk):
     return Response(ConnectionSerializer(connection, context={"request": request}).data)
 
 
+def _latest_change(queryset):
+    return Subquery(queryset.order_by("-updated_at").values("updated_at")[:1])
+
+
+def _sync_state(user):
+    """One query: the newest change across my requests and connections, and
+    whether any of my pending requests is old enough to expire."""
+    me = OuterRef("pk")
+    row = (
+        get_user_model()
+        .objects.filter(pk=user.pk)
+        .annotate(
+            sent=_latest_change(ConnectionRequest.objects.filter(from_user=me)),
+            received=_latest_change(ConnectionRequest.objects.filter(to_user=me)),
+            as_a=_latest_change(Connection.objects.filter(member_a=me)),
+            as_b=_latest_change(Connection.objects.filter(member_b=me)),
+            stale=Exists(
+                ConnectionRequest.objects.filter(
+                    Q(from_user=me) | Q(to_user=me),
+                    status="pending",
+                    created_at__lt=timezone.now() - REQUEST_EXPIRY,
+                )
+            ),
+        )
+        .values("sent", "received", "as_a", "as_b", "stale")
+        .get()
+    )
+    latest = max((row[k] for k in ("sent", "received", "as_a", "as_b") if row[k]), default=None)
+    return latest, row["stale"]
+
+
 @api_view(["GET"])
 def sync(request):
     """A tiny "has anything changed?" check for the portal's background refresh.
 
     Returns a version string that changes whenever one of my requests or
     connections changes (a connection's timestamp also moves on every new
-    message). The portal asks this every 30 seconds and only downloads real
-    data when the version differs, so thousands of idle tabs cost almost
-    nothing: a few indexed queries and a few bytes.
+    message). The portal asks this every 10 seconds and only downloads real
+    data when the version differs, so it's one small query per call. Only when
+    a pending request has gone stale does it expire it and look again, so the
+    expiry changes the version and open tabs refresh on their own.
     """
     user = request.user
-    # Run here too, so a request expiring changes the version and open tabs
-    # refresh without the member doing anything.
-    expire_stale_requests(user)
-    requests_at =ConnectionRequest.objects.filter(Q(from_user=user) | Q(to_user=user)).aggregate(latest=Max("updated_at"))["latest"]
-    connections_at = Connection.objects.filter(Q(member_a=user) | Q(member_b=user)).aggregate(latest=Max("updated_at"))["latest"]
-    latest = max((t for t in (requests_at, connections_at) if t), default=None)
+    latest, stale = _sync_state(user)
+    if stale:
+        expire_stale_requests(user)
+        latest, _ = _sync_state(user)
     return Response({"version": latest.isoformat() if latest else "0"})
 
 
@@ -734,17 +764,36 @@ def _record_message(connection, sender, text, **extra):
     """Create a message, update the connection's cached preview, and notify
     the other member. Shared by plain text messages and a resume share
     (which is also just a message, with an attachment)."""
-    message = Message.objects.create(connection=connection, sender=sender, text=text, **extra)
-    Connection.objects.filter(pk=connection.pk).update(
-        last_message_at=message.created_at,
-        last_message_text=message.text[:140],
-        last_message_sender_id=message.sender_id,
-        # Writing in a conversation means you've read it up to here.
-        **{connection.last_read_field(sender.id): message.created_at},
-        updated_at=timezone.now(),
-    )
+    with transaction.atomic():
+        # Locking the conversation makes its messages become visible in id
+        # order. Open chats only ask for ids after the newest they have, so a
+        # lower id showing up later would never be fetched.
+        Connection.objects.select_for_update().filter(pk=connection.pk).exists()
+        message = Message.objects.create(connection=connection, sender=sender, text=text, **extra)
+        Connection.objects.filter(pk=connection.pk).update(
+            last_message_at=message.created_at,
+            last_message_text=message.text[:140],
+            last_message_sender_id=message.sender_id,
+            # Writing in a conversation means you've read it up to here.
+            **{connection.last_read_field(sender.id): message.created_at},
+            updated_at=timezone.now(),
+        )
     notifications.message_received(message)
     return message
+
+
+def _after_id(request):
+    """The optional ?after=<message id> of an open chat's refresh, or None."""
+    raw = request.query_params.get("after")
+    if raw is None:
+        return None
+    try:
+        after = int(raw)
+    except ValueError:
+        after = -1
+    if after < 0:
+        raise ValidationError({"after": "Must be a message id."})
+    return after
 
 
 def _ensure_can_message(connection):
@@ -765,9 +814,19 @@ class ConnectionMessagesView(generics.ListCreateAPIView):
         return _connection_or_404(self.request, self.kwargs["pk"])
 
     def get_queryset(self):
-        # The latest MESSAGES_PER_THREAD, oldest first. A long-running
-        # conversation must never make this request slower over time.
         connection = self._connection()
+        after = _after_id(self.request)
+        if after is not None:
+            # An open chat's refresh: only what's newer than what it has,
+            # oldest first. If more than a page piled up, the next refresh
+            # continues from the last one returned, so nothing is skipped.
+            return (
+                Message.objects.filter(connection=connection, id__gt=after)
+                .select_related("resume")
+                .order_by("id")[:MESSAGES_PER_THREAD]
+            )
+        # First open: the latest MESSAGES_PER_THREAD, oldest first. A
+        # long-running conversation must never make this slower over time.
         latest_ids = Message.objects.filter(connection=connection).order_by("-id").values_list("id", flat=True)[:MESSAGES_PER_THREAD]
         # select_related: one query for the whole thread instead of one more
         # per resume message.

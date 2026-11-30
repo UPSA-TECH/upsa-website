@@ -67,7 +67,7 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
 
   async function save() {
-    const missing = validateStatus(statusValues) ?? (location.trim() ? null : 'Add your location.');
+    const missing = validateStatus(statusValues, currentUser) ?? (location.trim() ? null : 'Add your location.');
     if (missing) {
       toast(missing, 'error');
       return;

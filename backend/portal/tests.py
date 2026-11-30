@@ -51,6 +51,7 @@ class PortalApiTests(APITestCase):
         if payload.get("university") and not payload.get("isProfessional"):
             # Students need a graduation year once they set a university.
             payload.setdefault("graduationYear", timezone.localdate().year + 1)
+            payload.setdefault("studyStartYear", timezone.localdate().year - 2)
         res = self.client.patch(reverse("my-profile"), payload, format="json")
         self.assertEqual(res.status_code, 200, res.data)
         return res
@@ -1331,6 +1332,33 @@ class ExtendedProfileTests(APITestCase):
         deleted = self.client.delete(reverse("experience-detail", args=[entry_id]))
         self.assertEqual(deleted.status_code, 204)
 
+    def test_education_and_experience_need_a_start(self):
+        res = self.client.post(reverse("education-list"), {"school": "UCF", "fieldOfStudy": "CS"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("startYear", res.data)
+        res = self.client.post(reverse("experience-list"), {"jobTitle": "SWE", "company": "Acme"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("startDate", res.data)
+
+    def test_a_start_cant_be_cleared_or_come_after_the_end(self):
+        education = self.client.post(reverse("education-list"), {"school": "UCF", "startYear": 2020}, format="json").data
+        job = self.client.post(reverse("experience-list"), {"jobTitle": "SWE", "company": "Acme", "startDate": "2023-06-01"}, format="json").data
+
+        self.assertEqual(self.client.patch(reverse("education-detail", args=[education["id"]]), {"startYear": None}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(reverse("experience-detail", args=[job["id"]]), {"startDate": None}, format="json").status_code, 400)
+        res = self.client.patch(reverse("education-detail", args=[education["id"]]), {"endYear": 2019}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("endYear", res.data)
+        res = self.client.patch(reverse("experience-detail", args=[job["id"]]), {"endDate": "2023-01-01"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("endDate", res.data)
+
+    def test_editing_an_old_entry_without_a_start_still_works(self):
+        profile = Profile.objects.create(user=self.me)
+        old = WorkExperience.objects.create(profile=profile, job_title="PM", company="Acme")
+        res = self.client.patch(reverse("experience-detail", args=[old.id]), {"description": "Shipped things"}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+
     def test_add_edit_delete_certification(self):
         res = self.client.post(
             reverse("certifications-list"),
@@ -1677,20 +1705,43 @@ class ScalingTests(APITestCase):
 
     # --- the cheap "has anything changed?" check -----------------------------
 
-    def test_sync_is_three_queries_however_much_data_there_is(self):
+    def test_sync_is_one_query_however_much_data_there_is(self):
         connection = self.connect()
         Message.objects.bulk_create([Message(connection=connection, sender=self.me, text=f"m{i}") for i in range(50)])
-        # Stale and fresh pending requests too: expiring them is one UPDATE however many there are.
+        for i in range(10):
+            other = User.objects.create(username=f"clerk:sync{i}")
+            ConnectionRequest.objects.create(from_user=other, to_user=self.me, request_type="connect")
+        with self.assertNumQueries(1):
+            res = self.client.get(reverse("sync"))
+        self.assertEqual(res.status_code, 200)
+        self.assertNotEqual(res.data["version"], "0")
+
+    def test_sync_expires_stale_requests_in_one_update(self):
         stale = timezone.now() - timedelta(days=40)
         for i in range(10):
             other = User.objects.create(username=f"clerk:sync{i}")
             req = ConnectionRequest.objects.create(from_user=other, to_user=self.me, request_type="connect")
             if i % 2:
                 ConnectionRequest.objects.filter(pk=req.pk).update(created_at=stale)
-        # Expire stale requests, then the latest request and connection timestamps.
+        # Look, expire them all with one UPDATE however many there are, look again.
         with self.assertNumQueries(3):
             res = self.client.get(reverse("sync"))
         self.assertEqual(res.status_code, 200)
+        self.assertEqual(ConnectionRequest.objects.filter(status="expired").count(), 5)
+        # Nothing left to expire: back to one query.
+        with self.assertNumQueries(1):
+            self.client.get(reverse("sync"))
+
+    def test_sync_version_is_the_newest_change_in_either_direction(self):
+        other = User.objects.create(username="clerk:newest")
+        sent = ConnectionRequest.objects.create(from_user=self.me, to_user=other, request_type="connect")
+        received = ConnectionRequest.objects.create(from_user=other, to_user=self.me, request_type="connect", status="declined")
+        newest = timezone.now() + timedelta(minutes=5)
+        ConnectionRequest.objects.filter(pk=received.pk).update(updated_at=newest)
+        self.assertEqual(self.client.get(reverse("sync")).data["version"], newest.isoformat())
+        later = newest + timedelta(minutes=1)
+        ConnectionRequest.objects.filter(pk=sent.pk).update(updated_at=later)
+        self.assertEqual(self.client.get(reverse("sync")).data["version"], later.isoformat())
 
     def test_sync_version_moves_when_something_changes(self):
         empty = self.client.get(reverse("sync")).data["version"]
@@ -1753,6 +1804,93 @@ class ScalingTests(APITestCase):
         self.assertEqual(len(res.data), 200)
         self.assertEqual(res.data[0]["text"], "m50")
         self.assertEqual(res.data[-1]["text"], "m249")
+
+    # --- an open chat only fetches what's new ----------------------------------
+
+    def messages(self, connection, **params):
+        return self.client.get(reverse("connection-messages", args=[connection.id]), params)
+
+    def test_after_returns_only_newer_messages_oldest_first(self):
+        connection = self.connect()
+        first = self.messages(connection)
+        self.assertEqual(first.data, [])
+        Message.objects.bulk_create([Message(connection=connection, sender=self.friend, text=f"m{i}") for i in range(5)])
+        have = self.messages(connection).data
+        res = self.messages(connection, after=have[2]["id"])
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([m["text"] for m in res.data], ["m3", "m4"])
+
+    def test_after_the_newest_returns_nothing(self):
+        connection = self.connect()
+        Message.objects.bulk_create([Message(connection=connection, sender=self.me, text=f"m{i}") for i in range(3)])
+        newest = self.messages(connection).data[-1]["id"]
+        self.assertEqual(self.messages(connection, after=newest).data, [])
+        self.assertEqual(self.messages(connection, after=newest + 1000).data, [])
+
+    def test_after_only_looks_at_this_conversation(self):
+        mine = self.connect()
+        other = self.connect(User.objects.create(username="clerk:someone"))
+        Message.objects.create(connection=mine, sender=self.me, text="here")
+        Message.objects.create(connection=other, sender=self.me, text="elsewhere")
+        res = self.messages(mine, after=0)
+        self.assertEqual([m["text"] for m in res.data], ["here"])
+
+    def test_after_must_be_a_message_id(self):
+        connection = self.connect()
+        for bad in ("abc", "-1", "1.5", ""):
+            with self.subTest(after=bad):
+                res = self.messages(connection, after=bad)
+                self.assertEqual(res.status_code, 400)
+                self.assertIn("after", res.data)
+
+    def test_after_still_needs_access_to_the_conversation(self):
+        connection = self.connect()
+        self.client.force_authenticate(user=User.objects.create(username="clerk:stranger"))
+        self.assertEqual(self.messages(connection, after=0).status_code, 404)
+
+    def test_a_big_backlog_comes_a_page_at_a_time_without_gaps(self):
+        connection = self.connect()
+        Message.objects.bulk_create([Message(connection=connection, sender=self.friend, text=f"m{i}") for i in range(250)])
+        page = self.messages(connection, after=0).data
+        self.assertEqual(len(page), 200)
+        self.assertEqual((page[0]["text"], page[-1]["text"]), ("m0", "m199"))
+        rest = self.messages(connection, after=page[-1]["id"]).data
+        self.assertEqual([m["text"] for m in rest], [f"m{i}" for i in range(200, 250)])
+
+    def test_an_incremental_fetch_is_cheap_however_long_the_thread(self):
+        connection = self.connect()
+        Message.objects.bulk_create([Message(connection=connection, sender=self.friend, text=f"m{i}") for i in range(300)])
+        newest = Message.objects.filter(connection=connection).order_by("-id").first().id
+        # The conversation itself, then the newer messages (none here).
+        with self.assertNumQueries(2):
+            res = self.messages(connection, after=newest)
+        self.assertEqual(res.data, [])
+
+    def test_a_message_sent_by_either_side_is_picked_up_after_the_newest(self):
+        connection = self.connect()
+        self.client.post(reverse("connection-messages", args=[connection.id]), {"text": "first"}, format="json")
+        newest = self.messages(connection).data[-1]["id"]
+
+        self.client.force_authenticate(user=self.friend)
+        self.client.post(reverse("connection-messages", args=[connection.id]), {"text": "reply"}, format="json")
+        self.client.force_authenticate(user=self.me)
+        res = self.messages(connection, after=newest)
+        self.assertEqual([(m["text"], m["senderId"]) for m in res.data], [("reply", self.friend.id)])
+
+    def test_fetching_does_not_mark_anything_read(self):
+        connection = self.connect()
+        self.client.force_authenticate(user=self.friend)
+        self.client.post(reverse("connection-messages", args=[connection.id]), {"text": "hi"}, format="json")
+        self.client.force_authenticate(user=self.me)
+
+        self.messages(connection, after=0)
+        self.messages(connection)
+        connection.refresh_from_db()
+        self.assertIsNone(connection.member_a_last_read_at)
+        # Reading is still its own call, as before.
+        self.client.post(reverse("connection-read", args=[connection.id]))
+        connection.refresh_from_db()
+        self.assertIsNotNone(connection.member_a_last_read_at)
 
     # --- profile photos --------------------------------------------------------
 
@@ -1939,6 +2077,7 @@ class ProfileStatusTests(APITestCase):
         "major": "CS",
         "location": "Orlando, FL",
         "graduationYear": timezone.localdate().year + 1,
+        "studyStartYear": timezone.localdate().year - 2,
     }
     WORKING = {"isProfessional": True, "currentlyStudying": False, "company": "Acme", "role": "Engineer", "location": "Austin, TX"}
     BOTH = {
@@ -1949,6 +2088,7 @@ class ProfileStatusTests(APITestCase):
         "university": "UT Austin",
         "major": "MBA",
         "location": "Austin, TX",
+        "studyStartYear": timezone.localdate().year - 1,
     }
 
     def setUp(self):
@@ -2092,15 +2232,64 @@ class ProfileStatusTests(APITestCase):
         self.assertEqual(job.end_date, timezone.localdate())
         self.assertFalse(job.currently_working)
 
-    def test_the_start_date_is_optional_but_not_in_the_future(self):
+    def test_the_job_start_date_is_required_and_not_in_the_future(self):
         self.patch(self.WORKING)
         WorkExperience.objects.filter(profile__user=self.user).delete()
+
+        res = self.patch(self.STUDENT)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("jobStartedOn", res.data)
+        # The whole save is undone, not just the experience step.
+        self.assertEqual(self.profile().status, "working")
+        self.assertEqual(self.jobs(), [])
+
         future = (timezone.localdate() + timedelta(days=40)).isoformat()
         self.assertEqual(self.patch({**self.STUDENT, "jobStartedOn": future}).status_code, 400)
         self.assertEqual(self.profile().status, "working")
 
+        self.assertEqual(self.patch({**self.STUDENT, "jobStartedOn": "2022-09-01"}).status_code, 200)
+        self.assertEqual(str(self.jobs()[0].start_date), "2022-09-01")
+
+    def test_no_job_start_date_needed_when_the_job_is_already_on_experience(self):
+        self.patch(self.WORKING)
         self.assertEqual(self.patch(self.STUDENT).status_code, 200)
-        self.assertIsNone(self.jobs()[0].start_date)
+
+    def test_a_new_current_job_uses_the_start_date_given(self):
+        self.patch(self.STUDENT)
+        res = self.patch({**self.WORKING, "jobStartedOn": "2024-03-01"})
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(str(self.jobs()[0].start_date), "2024-03-01")
+
+    def test_a_new_education_entry_needs_a_start_year(self):
+        for payload in (self.STUDENT, self.BOTH):
+            with self.subTest(payload=payload):
+                Profile.objects.filter(user=self.user).delete()
+                res = self.patch({k: v for k, v in payload.items() if k != "studyStartYear"})
+                self.assertEqual(res.status_code, 400)
+                self.assertIn("studyStartYear", res.data)
+                # Nothing was saved.
+                self.assertEqual(self.profile().status, "student")
+                self.assertFalse(self.profile().currently_studying)
+                self.assertEqual(self.schools(), [])
+
+    def test_the_new_education_entry_gets_the_start_year(self):
+        year = timezone.localdate().year
+        self.patch(self.STUDENT)
+        [school] = self.schools()
+        self.assertEqual(school.start_year, year - 2)
+
+    def test_the_study_start_year_has_to_make_sense(self):
+        year = timezone.localdate().year
+        for start, grad in ((year + 2, year + 4), (1900, year + 1), (year, year - 1)):
+            with self.subTest(start=start, grad=grad):
+                Profile.objects.filter(user=self.user).delete()
+                res = self.patch({**self.STUDENT, "studyStartYear": start, "graduationYear": grad})
+                self.assertEqual(res.status_code, 400)
+
+    def test_no_study_start_year_needed_when_the_entry_already_exists(self):
+        self.patch(self.STUDENT)
+        res = self.patch({k: v for k, v in self.STUDENT.items() if k != "studyStartYear"})
+        self.assertEqual(res.status_code, 200, res.data)
 
     def test_switching_never_deletes_experience(self):
         self.patch(self.WORKING)
@@ -2178,7 +2367,7 @@ class ProfileStatusTests(APITestCase):
     def test_switching_to_student_twice_in_a_month_adds_one_entry(self):
         self.patch(self.WORKING)
         WorkExperience.objects.filter(profile__user=self.user).delete()
-        self.patch(self.STUDENT)
+        self.patch({**self.STUDENT, "jobStartedOn": "2023-01-01"})
         # Back to working at the same company, then student again.
         Profile.objects.filter(user=self.user).update(is_professional=True, currently_studying=False, company="Acme", role="Engineer")
         WorkExperience.objects.filter(profile__user=self.user).update(currently_working=False)
@@ -2336,6 +2525,11 @@ class ProfileStatusTests(APITestCase):
         year = timezone.localdate().year
         self.patch(self.STUDENT)
         res = self.patch({"university": "Rice", "major": "Physics", "graduationYear": year + 3})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("studyStartYear", res.data)
+        self.assertEqual(self.profile().university, "UCF")
+
+        res = self.patch({"university": "Rice", "major": "Physics", "graduationYear": year + 3, "studyStartYear": year})
         self.assertEqual(res.status_code, 200, res.data)
 
         ucf = Education.objects.get(profile__user=self.user, school="UCF")

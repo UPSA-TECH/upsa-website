@@ -261,6 +261,9 @@ class ConnectionRequest(models.Model):
         indexes = [
             models.Index(fields=["to_user", "status"]),
             models.Index(fields=["from_user", "status"]),
+            # The sync check's "newest change" lookups read one entry from these.
+            models.Index(fields=["from_user", "updated_at"]),
+            models.Index(fields=["to_user", "updated_at"]),
         ]
 
     def __str__(self):
@@ -291,6 +294,11 @@ class Connection(models.Model):
 
     class Meta:
         ordering = ["-since"]
+        # The sync check's "newest change" lookups read one entry from these.
+        indexes = [
+            models.Index(fields=["member_a", "updated_at"]),
+            models.Index(fields=["member_b", "updated_at"]),
+        ]
         constraints = [
             # At most one live connection per pair of people, whichever of
             # them sent the request (hence LEAST/GREATEST, not the raw

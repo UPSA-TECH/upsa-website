@@ -547,6 +547,7 @@ a.p-row.more:hover { text-decoration: underline; }
 .chat-popup-head-name { flex: 1; font-size: 14px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.chat-popup-head-name:hover { text-decoration: underline; }
 .chat-popup-head-actions { display: flex; gap: 2px; flex: none; }
+.chat-popup-unread { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.3); }
 .chat-popup-icon-btn { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; color: rgba(255,255,255,.85); transition: background .15s, color .15s; }
 .chat-popup-icon-btn:hover { background: rgba(255,255,255,.18); color: #fff; }
 .chat-popup-scroll { padding: 16px; }

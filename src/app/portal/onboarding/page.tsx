@@ -23,7 +23,7 @@ export default function OnboardingPage() {
   const toast = useToast();
   const [step, setStep] = useState(() => {
     if (!currentUser.hasAvatar || !currentUser.name) return 1;
-    return validateStatus(initialStatusValues(currentUser)) ? 2 : 3;
+    return validateStatus(initialStatusValues(currentUser), currentUser) ? 2 : 3;
   });
   const [uploading, setUploading] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -38,7 +38,7 @@ export default function OnboardingPage() {
   const [skillsText, setSkillsText] = useState(currentUser.skills.join(', '));
   const [agreedToTerms, setAgreedToTerms] = useState(currentUser.termsAccepted);
 
-  const statusProblem = validateStatus(statusValues);
+  const statusProblem = validateStatus(statusValues, currentUser);
   const typeReady = statusProblem === null;
   const skills = skillsText.split(',').map(s => s.trim()).filter(Boolean);
   const canFinish = name.trim() && typeReady && bio.trim() && location.trim() && agreedToTerms;

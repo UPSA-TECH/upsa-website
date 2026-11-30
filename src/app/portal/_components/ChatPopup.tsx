@@ -15,7 +15,7 @@ import { useToast } from './Toast';
 const RESUME_EXTENSIONS = ['.pdf', '.docx'];
 
 export default function ChatPopup({ connectionId, minimized }: { connectionId: string; minimized: boolean }) {
-  const { state, currentUserId, sendMessage, loadMessages, shareResumeWithConnection, downloadResumeById, blockMember } = usePortalData();
+  const { state, currentUserId, sendMessage, loadMessages, shareResumeWithConnection, downloadResumeById, blockMember, isConnectionUnread } = usePortalData();
   const { closeChat, toggleMinimize } = useChatWidget();
   const toast = useToast();
   const [draft, setDraft] = useState('');
@@ -42,12 +42,18 @@ export default function ChatPopup({ connectionId, minimized }: { connectionId: s
   // point refreshing a thread nobody's looking at.
   useEffect(() => {
     if (minimized) return;
+    // Opening loads the recent history; after that only what's new.
+    loadMessages(connectionId).catch(() => {});
     const refresh = () => {
-      if (!document.hidden) loadMessages(connectionId).catch(() => {});
+      if (!document.hidden) loadMessages(connectionId, { newerOnly: true }).catch(() => {});
     };
-    refresh();
     const timer = window.setInterval(refresh, OPEN_THREAD_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    // Catch up as soon as the tab is back, not on the next tick.
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [connectionId, loadMessages, minimized]);
 
   useEffect(() => {
@@ -152,6 +158,10 @@ export default function ChatPopup({ connectionId, minimized }: { connectionId: s
         <Link href={`/portal/professionals/${other.id}`} className="chat-popup-head-name" onClick={e => e.stopPropagation()}>
           {other.name}
         </Link>
+        {/* A minimized chat doesn't refresh itself; the background check still spots new messages. */}
+        {minimized && isConnectionUnread(connectionId) && (
+          <span className="chat-popup-unread" role="status" aria-label="New messages" title="New messages" />
+        )}
         <span className="chat-popup-head-actions">
           {!minimized && (
             <button

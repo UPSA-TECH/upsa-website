@@ -32,13 +32,13 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!jobTitle.trim() || !company.trim() || saving) return;
+    if (!jobTitle.trim() || !company.trim() || !startDate || saving) return;
     setSaving(true);
     const fields = {
       jobTitle: jobTitle.trim(),
       company: company.trim(),
       employmentType,
-      startDate: startDate || undefined,
+      startDate,
       endDate: currentlyWorking ? undefined : endDate || undefined,
       currentlyWorking,
       description: description.trim(),
@@ -82,12 +82,12 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
           </div>
           <div className="field-row">
             <div className="field">
-              <label htmlFor="exp-start">Start date <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="exp-start" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
+              <label htmlFor="exp-start">Start date</label>
+              <input id="exp-start" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required />
             </div>
             <div className="field">
               <label htmlFor="exp-end">End date <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="exp-end" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} disabled={currentlyWorking} />
+              <input id="exp-end" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} disabled={currentlyWorking} min={startDate || undefined} />
             </div>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, cursor: 'pointer' }}>
@@ -101,7 +101,7 @@ export default function ExperienceModal({ existing, onClose }: { existing: WorkE
 
           <div className="modal-actions">
             <button type="button" className="btn-outline btn-quiet" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-outline" disabled={!jobTitle.trim() || !company.trim() || saving}>
+            <button type="submit" className="btn-outline" disabled={!jobTitle.trim() || !company.trim() || !startDate || saving}>
               {saving ? 'Saving…' : existing ? 'Save changes' : 'Add'}
             </button>
           </div>

@@ -110,6 +110,15 @@ Status and company changes also keep Work experience and Education in step, in t
 | A working member saves a different company | The entry at the old company ends today; a current one at the new company starts this month | |
 | A member who is studying (student, or working and studying) saves a different university | | The current entry at the old university ends this year; a current one at the new university is kept, reopened if it finished this year, or added |
 
+Start dates are required. Whenever a status change has to **add** a new entry (rather than keep, end or reopen one), the PATCH must say when it started, or it's refused with 400 and nothing is saved:
+
+- a new education entry needs `studyStartYear` (write-only integer, 1950 to next year, not after `graduationYear`);
+- a past job added when switching to student needs `jobStartedOn` (not in the future). A new current job uses `jobStartedOn` when given, otherwise the first of this month.
+
+The only entry added without a start date is the old job when a working member changes company and that job was never on their experience; there's no field for it.
+
+The entry endpoints themselves (`/api/members/me/education/` and `/api/members/me/experience/`) require `startYear` / `startDate` when adding, refuse clearing them, and refuse an end before the start. Older entries saved without a start can still be edited.
+
 `graduationYear` (write-only integer) must be from last year to six years ahead, or 400. It's required (400 `{"graduationYear": ...}`) whenever the saved status is student and the status or university changes in that PATCH; saves that touch neither, such as the Settings switches, don't need it. A student who sends it also updates the end year of their current education entry.
 
 ### Reporting a profile
@@ -208,16 +217,16 @@ A resume share is a real message in the conversation (see "Resume" below), not a
 
 | Method and path | Notes |
 | --- | --- |
-| `GET /api/connections/{id}/messages/` | The latest 200 messages, oldest first. Either member. A long conversation never gets slower to open. |
+| `GET /api/connections/{id}/messages/` | The latest 200 messages, oldest first. Either member. A long conversation never gets slower to open. With `?after=<message id>`: only messages newer than that one, oldest first, at most 200 (ask again from the last one returned for the rest). 400 if `after` isn't a message id. Fetching never marks anything read. |
 | `POST /api/connections/{id}/messages/` | Body `{text}`. 400 if the connection is cancelled. Emails the other member, at most once per conversation per 15 minutes. |
 
-There is no realtime channel, read receipts or typing indicators. An open conversation re-fetches its messages every 5 seconds; everything else uses the change check below.
+There is no realtime channel, read receipts or typing indicators. An open conversation loads its latest 200 messages once, then every 3 seconds (and as soon as its tab is visible again) asks only for messages after the newest it has, with `?after=`. Sending a message locks its conversation for the moment of the insert, so messages within a conversation become visible in id order and `after` can't skip one. Everything else uses the change check below.
 
 ## Change check
 
-`GET /api/sync/` returns `{"version": "<string>"}`. The version changes whenever one of your requests or connections changes (a connection also changes on every new message), and is `"0"` if you have none. It costs two indexed queries and a few bytes.
+`GET /api/sync/` returns `{"version": "<string>"}`. The version changes whenever one of your requests or connections changes (a connection also changes on every new message), and is `"0"` if you have none. It costs one query and a few bytes. Only when one of your pending requests has gone stale does it also expire it (one `UPDATE`) and look again, so the expiry moves the version.
 
-The portal calls this every 30 seconds (each tab is randomly offset by up to 20% so tabs never all ask at once) and only downloads profile, requests and connections when the version differs from the last one it saw. Idle tabs therefore cost almost nothing: for a member with 20 conversations this replaced about 150 requests and 390 queries a minute with 2 requests and 4 queries.
+The portal calls this every 10 seconds while the tab is visible (each tab is randomly offset by up to 20% so tabs never all ask at once), pauses while it's hidden, and checks at once when the tab becomes visible or the window regains focus, and right after the member sends a message, sends a request or answers one. It only downloads profile, requests and connections when the version differs from the last one it saw, so an idle visible tab costs about 6 requests and 6 queries a minute.
 
 ## Resume
 

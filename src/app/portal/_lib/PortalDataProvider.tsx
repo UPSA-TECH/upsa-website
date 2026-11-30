@@ -290,12 +290,12 @@ function toChatMessage(m: ApiMessage): ChatMessage {
 // Shown for a profile whose owner hasn't entered a name yet.
 export const PLACEHOLDER_NAME = 'New member';
 
-// How often an idle tab asks the server "has anything changed?" (a tiny request).
+// How often a visible tab asks the server "has anything changed?" (a tiny request).
 // Real data is only downloaded when the answer is yes. Each tab is jittered by
 // up to 20% so thousands of tabs never all ask at the same instant.
-const SYNC_INTERVAL_MS = 30_000;
+const SYNC_INTERVAL_MS = 10_000;
 // An open conversation refreshes faster, but only that one conversation.
-export const OPEN_THREAD_INTERVAL_MS = 5_000;
+export const OPEN_THREAD_INTERVAL_MS = 3_000;
 
 const EMPTY_MEMBER: Member = {
   id: '',
@@ -384,6 +384,7 @@ type ProfileUpdate = Partial<{
   isProfessional: boolean;
   currentlyStudying: boolean;
   graduationYear: number;
+  studyStartYear: number;
   jobStartedOn: string;
   hidden: boolean;
   emailNotifications: boolean;
@@ -416,7 +417,7 @@ type PortalContextValue = {
   getCachedProfessionals: () => Member[] | null;
   loadHome: () => Promise<HomeData>;
   getCachedHome: () => HomeData | null;
-  loadMessages: (connectionId: string) => Promise<void>;
+  loadMessages: (connectionId: string, options?: { newerOnly?: boolean }) => Promise<void>;
   isConnectionUnread: (connectionId: string) => boolean;
   unreadMessageCount: number;
   addEducation: (fields: Omit<Education, 'id'>) => Promise<void>;
@@ -485,6 +486,9 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
   // Same idea for Home's counts and suggestions.
   const homeRef = useRef<HomeData | null>(null);
   const syncVersion = useRef<string | null>(null);
+  // Runs the background check right away (set up by the sync effect below).
+  // Called after my own sends and answers, so my badges and lists catch up at once.
+  const syncNowRef = useRef<() => void>(() => {});
 
   // Kept in a ref so `call` (and everything built on it) has a permanently
   // stable identity. Timers and effects that depend on it then never restart
@@ -627,6 +631,7 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
           requests: prev.requests.map(r => (r.id === requestId ? toRequest(updated) : r)),
         }));
       }
+      syncNowRef.current();
     },
     [call]
   );
@@ -637,11 +642,13 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready || publicRoute) return;
     let running = false;
+    let again = false;
     let timer: number | undefined;
 
     async function check() {
       if (document.hidden || running) return;
       running = true;
+      again = false;
       const versionAtStart = writeVersion.current;
       try {
         const { version } = await call<{ version: string }>('/api/sync/');
@@ -687,8 +694,16 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
         // transient (offline, sleeping laptop); the next check simply tries again
       } finally {
         running = false;
+        if (again) check();
       }
     }
+
+    // A check already under way may have started before my change landed (and
+    // throws its result away if a save overlapped), so ask for one more after it.
+    syncNowRef.current = () => {
+      if (running) again = true;
+      else check();
+    };
 
     function schedule() {
       timer = window.setTimeout(async () => {
@@ -702,9 +717,12 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
       if (!document.hidden) check();
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     return () => {
       window.clearTimeout(timer);
+      syncNowRef.current = () => {};
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
   }, [ready, publicRoute, call, fetchSnapshot, currentUserId, toast, router, respondToRequest]);
 
@@ -778,6 +796,7 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify({ toId: Number(toId), requestType, message }),
       });
       setState(prev => ({ ...prev, requests: [...prev.requests, toRequest(created)] }));
+      syncNowRef.current();
     },
     [call]
   );
@@ -803,7 +822,7 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
 
   // Called whenever an open chat has loaded messages up to `atIso`. Only
   // talks to the server when that's actually newer than what's already
-  // recorded as read, so the 5-second refresh of an open chat doesn't send a
+  // recorded as read, so the few-second refresh of an open chat doesn't send a
   // request each time - just once per new message.
   const lastReadAtRef = useRef(lastReadAt);
   useEffect(() => {
@@ -838,18 +857,28 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
     [call]
   );
 
-  // Loads one conversation's messages (the latest 200). Called when a
-  // conversation is opened and every few seconds while it stays open.
+  // Loads one conversation's messages. Opening a conversation loads the
+  // latest 200; the refresh every few seconds while it stays open (newerOnly)
+  // asks only for messages after the newest one already here.
   const loadMessages = useCallback(
-    async (connectionId: string) => {
+    async (connectionId: string, { newerOnly = false }: { newerOnly?: boolean } = {}) => {
+      const have = stateRef.current.messages.filter(m => m.connectionId === connectionId);
+      const newestId = have.reduce((max, m) => Math.max(max, Number(m.id)), 0);
+      const incremental = newerOnly && have.length > 0;
       const versionAtStart = writeVersion.current;
-      const raw = await call<ApiMessage[]>(`/api/connections/${connectionId}/messages/`);
+      const raw = await call<ApiMessage[]>(
+        `/api/connections/${connectionId}/messages/${incremental ? `?after=${newestId}` : ''}`
+      );
       if (versionAtStart !== writeVersion.current) return; // a send overlapped; the next call catches up
+      if (incremental && raw.length === 0) return;
       const list = raw.map(toChatMessage);
       const last = raw[raw.length - 1];
       setState(prev => ({
         ...prev,
-        messages: [...prev.messages.filter(m => m.connectionId !== connectionId), ...list],
+        messages: incremental
+          ? // Merged by id: a message sent from this tab is already here.
+            [...prev.messages.filter(m => !list.some(n => n.id === m.id)), ...list]
+          : [...prev.messages.filter(m => m.connectionId !== connectionId), ...list],
         connections: last
           ? prev.connections.map(c =>
               c.id === connectionId
@@ -899,6 +928,7 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
             : c
         ),
       }));
+      syncNowRef.current();
     },
     [call]
   );

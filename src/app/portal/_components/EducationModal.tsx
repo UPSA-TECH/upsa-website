@@ -29,13 +29,13 @@ export default function EducationModal({ existing, onClose }: { existing: Educat
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!school.trim() || saving) return;
+    if (!school.trim() || !startYear || saving) return;
     setSaving(true);
     const fields = {
       school: school.trim(),
       degree: degree.trim(),
       fieldOfStudy: fieldOfStudy.trim(),
-      startYear: startYear ? Number(startYear) : undefined,
+      startYear: Number(startYear),
       // While studying, this is the expected graduation year.
       endYear: endYear ? Number(endYear) : undefined,
       currentlyStudying,
@@ -76,12 +76,12 @@ export default function EducationModal({ existing, onClose }: { existing: Educat
           </div>
           <div className="field-row">
             <div className="field">
-              <label htmlFor="edu-start">Start year <span className="hint" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="edu-start" type="number" value={startYear} onChange={e => setStartYear(e.target.value)} placeholder="2020" />
+              <label htmlFor="edu-start">Start year</label>
+              <input id="edu-start" type="number" inputMode="numeric" min={1950} max={new Date().getFullYear() + 1} value={startYear} onChange={e => setStartYear(e.target.value)} required placeholder="2020" />
             </div>
             <div className="field">
               <label htmlFor="edu-end">End year <span className="hint" style={{ fontWeight: 400 }}>(or expected, optional)</span></label>
-              <input id="edu-end" type="number" value={endYear} onChange={e => setEndYear(e.target.value)} placeholder="2024" />
+              <input id="edu-end" type="number" inputMode="numeric" min={startYear || undefined} value={endYear} onChange={e => setEndYear(e.target.value)} placeholder="2024" />
             </div>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, cursor: 'pointer' }}>
@@ -91,7 +91,7 @@ export default function EducationModal({ existing, onClose }: { existing: Educat
 
           <div className="modal-actions">
             <button type="button" className="btn-outline btn-quiet" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-outline" disabled={!school.trim() || saving}>
+            <button type="submit" className="btn-outline" disabled={!school.trim() || !startYear || saving}>
               {saving ? 'Saving…' : existing ? 'Save changes' : 'Add'}
             </button>
           </div>

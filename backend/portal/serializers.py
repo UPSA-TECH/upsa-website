@@ -27,6 +27,9 @@ MAX_MESSAGE_LENGTH = 4000
 MAX_SKILLS = 30
 MAX_SKILL_LENGTH = 50
 
+# Earliest start year accepted on an education entry.
+MIN_START_YEAR = 1950
+
 MAX_AVATAR_SIZE = 20 * 1024 * 1024
 ALLOWED_AVATAR_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -41,7 +44,7 @@ def _size_label(num_bytes):
 
 class EducationSerializer(serializers.ModelSerializer):
     fieldOfStudy = serializers.CharField(source="field_of_study", required=False, allow_blank=True)
-    startYear = serializers.IntegerField(source="start_year", required=False, allow_null=True)
+    startYear = serializers.IntegerField(source="start_year", min_value=MIN_START_YEAR)
     endYear = serializers.IntegerField(source="end_year", required=False, allow_null=True)
     currentlyStudying = serializers.BooleanField(source="currently_studying", required=False)
 
@@ -49,11 +52,23 @@ class EducationSerializer(serializers.ModelSerializer):
         model = Education
         fields = ["id", "school", "degree", "fieldOfStudy", "startYear", "endYear", "currentlyStudying"]
 
+    def validate_startYear(self, year):
+        if year > timezone.localdate().year + 1:
+            raise serializers.ValidationError("That's too far ahead.")
+        return year
+
+    def validate(self, attrs):
+        start = attrs.get("start_year", getattr(self.instance, "start_year", None))
+        end = attrs.get("end_year", getattr(self.instance, "end_year", None))
+        if start and end and end < start:
+            raise serializers.ValidationError({"endYear": "The end year can't be before the start year."})
+        return attrs
+
 
 class WorkExperienceSerializer(serializers.ModelSerializer):
     jobTitle = serializers.CharField(source="job_title")
     employmentType = serializers.CharField(source="employment_type", required=False, allow_blank=True)
-    startDate = serializers.DateField(source="start_date", required=False, allow_null=True)
+    startDate = serializers.DateField(source="start_date")
     endDate = serializers.DateField(source="end_date", required=False, allow_null=True)
     currentlyWorking = serializers.BooleanField(source="currently_working", required=False)
 
@@ -61,6 +76,13 @@ class WorkExperienceSerializer(serializers.ModelSerializer):
         model = WorkExperience
         fields = ["id", "jobTitle", "company", "employmentType", "startDate", "endDate", "currentlyWorking", "description"]
         extra_kwargs = {"description": {"max_length": MAX_DESCRIPTION_LENGTH}}
+
+    def validate(self, attrs):
+        start = attrs.get("start_date", getattr(self.instance, "start_date", None))
+        end = attrs.get("end_date", getattr(self.instance, "end_date", None))
+        if start and end and end < start:
+            raise serializers.ValidationError({"endDate": "The end date can't be before the start date."})
+        return attrs
 
 
 class CertificationSerializer(serializers.ModelSerializer):
@@ -114,6 +136,9 @@ class ProfileSerializer(serializers.ModelSerializer):
     # Write-only: a student's graduation year, stored as the end year of their
     # current education entry.
     graduationYear = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    # Write-only: the year they started, when a status change adds a new
+    # education entry (required then, like the start of any entry).
+    studyStartYear = serializers.IntegerField(write_only=True, required=False, allow_null=True, min_value=MIN_START_YEAR)
     # Read-only here - managed through their own /members/me/<kind>/ endpoints
     # below, not through a PATCH to the profile itself (each entry has its own
     # id to edit/delete, which doesn't fit a single flat profile PATCH).
@@ -150,6 +175,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "acceptTerms",
             "jobStartedOn",
             "graduationYear",
+            "studyStartYear",
             "education",
             "experience",
             "certifications",
@@ -245,6 +271,11 @@ class ProfileSerializer(serializers.ModelSerializer):
         changing_status = "is_professional" in validated_data or "currently_studying" in validated_data
         job_started_on = validated_data.pop("jobStartedOn", None)
         graduation_year = validated_data.pop("graduationYear", None)
+        study_start_year = validated_data.pop("studyStartYear", None)
+        if study_start_year and study_start_year > timezone.localdate().year + 1:
+            raise serializers.ValidationError({"studyStartYear": "That's too far ahead."})
+        if study_start_year and graduation_year and graduation_year < study_start_year:
+            raise serializers.ValidationError({"graduationYear": "Graduation can't be before you started."})
         if job_started_on and job_started_on > timezone.localdate():
             raise serializers.ValidationError({"jobStartedOn": "That date is in the future."})
 
@@ -270,7 +301,8 @@ class ProfileSerializer(serializers.ModelSerializer):
         instance.refresh_onboarding_complete()
         with transaction.atomic():
             instance.save()
-            _sync_history(instance, before, changing_status, job_started_on, graduation_year)
+            # A missing start date raises in here, which undoes the save too.
+            _sync_history(instance, before, changing_status, job_started_on, graduation_year, study_start_year)
         return instance
 
 
@@ -280,7 +312,7 @@ class ProfileSerializer(serializers.ModelSerializer):
 # just ended instead of adding another. Nothing is ever deleted.
 
 
-def _sync_history(profile, before, changing_status, job_started_on, graduation_year):
+def _sync_history(profile, before, changing_status, job_started_on, graduation_year, study_start_year):
     now_working = profile.is_professional
     now_studying = not profile.is_professional or profile.currently_studying
     company, role = profile.company.strip(), profile.role.strip()
@@ -295,18 +327,22 @@ def _sync_history(profile, before, changing_status, job_started_on, graduation_y
         switched_school = was_studying and now_studying and university_changed
 
         if was_working and before["company"] and (not now_working or switched_job):
-            _end_job(profile, before["company"], before["role"], None if now_working else job_started_on)
+            if now_working:
+                # Changing jobs: there's no form field for the old job's start.
+                _end_job(profile, before["company"], before["role"], None, start_required=False)
+            else:
+                _end_job(profile, before["company"], before["role"], job_started_on)
         if now_working and company and (not was_working or switched_job):
-            _ensure_current_job(profile, company, role)
+            _ensure_current_job(profile, company, role, job_started_on)
         if was_studying and before["university"] and (not now_studying or switched_school):
             _finish_study(profile, before["university"])
         if now_studying and university and (not was_studying or switched_school):
-            _ensure_current_study(profile, university, major, graduation_year)
+            _ensure_current_study(profile, university, major, graduation_year, study_start_year)
             return
 
     # A student updating their graduation year.
     if graduation_year and not profile.is_professional and university:
-        _ensure_current_study(profile, university, major, graduation_year)
+        _ensure_current_study(profile, university, major, graduation_year, study_start_year)
 
 
 def _current_jobs_at(profile, company):
@@ -322,19 +358,22 @@ def _ended_this_month(profile, company):
     )
 
 
-def _end_job(profile, company, role, started_on):
+def _end_job(profile, company, role, started_on, start_required=True):
     """The job becomes a past role ending today, added if it isn't there."""
     current = _current_jobs_at(profile, company)
     if current.exists():
         current.update(end_date=timezone.localdate(), currently_working=False)
     elif not _ended_this_month(profile, company).exists():
+        if start_required and not started_on:
+            raise serializers.ValidationError({"jobStartedOn": f"Add when you started at {company}."})
         WorkExperience.objects.create(
             profile=profile, company=company, job_title=role, start_date=started_on, end_date=timezone.localdate()
         )
 
 
-def _ensure_current_job(profile, company, role):
-    """A current entry at this company: kept, reopened if it ended this month, or added."""
+def _ensure_current_job(profile, company, role, started_on):
+    """A current entry at this company: kept, reopened if it ended this month,
+    or added (starting this month unless they said when)."""
     if _current_jobs_at(profile, company).exists():
         return
     recent = _ended_this_month(profile, company).first()
@@ -347,7 +386,7 @@ def _ensure_current_job(profile, company, role):
         profile=profile,
         company=company,
         job_title=role,
-        start_date=timezone.localdate().replace(day=1),
+        start_date=started_on or timezone.localdate().replace(day=1),
         currently_working=True,
     )
 
@@ -363,7 +402,7 @@ def _finish_study(profile, school):
     _current_study_at(profile, school).update(end_year=timezone.localdate().year, currently_studying=False)
 
 
-def _ensure_current_study(profile, school, major, graduation_year):
+def _ensure_current_study(profile, school, major, graduation_year, start_year):
     """A current entry at this school: kept (with the new graduation year),
     reopened if it finished this year, or added."""
     current = _current_study_at(profile, school)
@@ -382,8 +421,15 @@ def _ensure_current_study(profile, school, major, graduation_year):
         entry.end_year = graduation_year
         entry.save(update_fields=["currently_studying", "end_year"])
         return
+    if not start_year:
+        raise serializers.ValidationError({"studyStartYear": f"Add the year you started at {school}."})
     Education.objects.create(
-        profile=profile, school=school, field_of_study=major, end_year=graduation_year, currently_studying=True
+        profile=profile,
+        school=school,
+        field_of_study=major,
+        start_year=start_year,
+        end_year=graduation_year,
+        currently_studying=True,
     )
 
 
