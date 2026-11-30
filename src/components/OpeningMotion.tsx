@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { US_MAP_DOTS } from '@/lib/us-map';
 
 // The same map the portal sign-in uses. Only its shapes are read: its own
-// <style> uses generic class names that would leak into the page.
+// <style> uses generic class names that would leak into the page. The city
+// dots aren't in the file; they come from us-map.ts.
 const MAP_URL = '/images/portal/us-map.svg';
 const INTRO_KEY = 'upsa-intro-seen';
 
@@ -26,10 +28,7 @@ async function loadMap(): Promise<MapShapes | null> {
     return {
       land: doc.querySelector('.nation')?.getAttribute('d') ?? '',
       arcs: Array.from(doc.querySelectorAll('.arc'), el => el.getAttribute('d') ?? ''),
-      dots: Array.from(doc.querySelectorAll('circle.dot'), el => ({
-        x: Number(el.getAttribute('cx')),
-        y: Number(el.getAttribute('cy')),
-      })),
+      dots: US_MAP_DOTS,
     };
   } catch {
     return null;

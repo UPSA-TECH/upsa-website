@@ -656,15 +656,26 @@ a.chat-popup-head-name:hover { text-decoration: underline; }
 .brand-mark .sub { font-weight: 500; opacity: .7; }
 
 .signin { position: relative; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 48px 24px; background: #F4F4F2; }
-/* Static file, faded towards the text. Its animation lives inside the SVG
-   and stops on its own under prefers-reduced-motion. */
-.signin-map {
-  position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 0; pointer-events: none; user-select: none;
-  /* Larger and nudged right, so the East Coast clears the sign-in box. */
-  transform: translateX(5%) scale(1.1);
-  -webkit-mask-image: radial-gradient(ellipse 34% 42% at 30% 50%, rgba(0,0,0,.25), #000 100%);
-  mask-image: radial-gradient(ellipse 34% 42% at 30% 50%, rgba(0,0,0,.25), #000 100%);
+/* Fills the screen with a small margin, stretched rather than cut off: the
+   land and lines stretch (the SVG has preserveAspectRatio="none"), and the
+   city dots sit on top as round dots. Faded towards the text. */
+.portal-root .signin-map {
+  position: fixed; inset: 4vh 2vw; z-index: 0;
+  pointer-events: none; user-select: none;
+  -webkit-mask-image: radial-gradient(ellipse 32% 42% at 33% 50%, rgba(0,0,0,.25), #000 100%);
+  mask-image: radial-gradient(ellipse 32% 42% at 33% 50%, rgba(0,0,0,.25), #000 100%);
 }
+.portal-root .signin-map-land { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: fill; }
+.signin-map-dot {
+  position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%;
+  background: rgba(31, 77, 50, .45);
+}
+.signin-map-dot::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; background: rgba(31, 77, 50, .25);
+  animation: signinPulse 3s ease-out infinite; animation-delay: inherit;
+}
+@keyframes signinPulse { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .signin-map-dot::after { animation: none; opacity: 0; } }
 .signin-wrap {
   position: relative; z-index: 1; width: 100%; max-width: 1080px;
   display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-areas: "intro box" "fine box";
@@ -766,7 +777,7 @@ a.chat-popup-head-name:hover { text-decoration: underline; }
 
   /* Sign-in: no map, everything centered in one column. */
   .signin { align-items: flex-start; padding: 32px 16px 40px; }
-  .signin-map { display: none; }
+  .portal-root .signin-map { display: none; }
   .signin-wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "intro" "box" "fine"; row-gap: 28px; max-width: 480px; text-align: center; }
   .signin-intro { align-self: auto; }
   .signin-logo { height: 72px; margin: 0 auto; }

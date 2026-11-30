@@ -56,6 +56,6 @@ Sections stack in one full-width column: About, Experience, Education, Licenses 
 ## Sign-in
 
 - Desktop: the intro (logo, title, lede, four points, small print) on the left, and a white sign-in box on the right (16px radius, soft shadow).
-- Behind it is the faded US map, `public/images/portal/us-map.svg`. It's a static file whose animation stops under `prefers-reduced-motion`.
+- Behind it is the faded US map. It fills the screen (2% gap left and right, 4% top and bottom) and stretches to fit instead of being cut off: the land and lines are `public/images/portal/us-map.svg` (`preserveAspectRatio="none"`), and the city dots are drawn on top from `src/lib/us-map.ts`, so they stay round. Its animation stops under `prefers-reduced-motion`. The intro and box stay centred; part of the East Coast may sit behind the box.
 - Under 900px there's no map, and everything is centered in one column with the box full width.
 - Clerk's form is styled through `src/lib/portal-clerk-appearance.ts` only.
